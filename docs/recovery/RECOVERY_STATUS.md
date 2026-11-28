@@ -568,6 +568,58 @@ Not yet tested end to end: a real Daraja STK payment (needs a Daraja app — san
   - DB read-only: the canary gift `177600db…` (KES 7, anonymous, Church A) has `mpesa_receipt = QAMWUXLOBB`.
 - **Finding (needs a decision, not changed):** `sermons` has only a tenant-member RLS policy, so the public `/sermons/:tenantId` page shows the header but **no sermons to anonymous visitors**. Sermons and media are deferred for launch, so this is left as is.
 
+## §23 Church billing per the quotation + public sermon previews (28 Nov 2026)
+
+**User decisions (28 Nov):**
+- Plans come from the quotation. There is no free plan, and prices include VAT.
+- There are no member, staff or branch caps; storage is capped at 20 / 50 / 100 GB.
+- Top-ups keep the app's current prices.
+- Payment integrations (IntaSend or Daraja) are available on every plan.
+- NEW churches pay to activate; EXISTING churches are left as they are.
+- Subscriptions are paid into Vestry's own IntaSend account, using the live keys in `.env.functions.local`.
+- Public sermons show the topic and the first 10 sentences.
+- The `vestry-hub-ole7` Vercel project is deleted. It had no domains, so this was confirmed safe before deletion.
+
+**Migration `20261128090000`:**
+- The catalog now matches the quotation:
+  - plans: `plan_normal`, `plan_growth`, `plan_pro`;
+  - fees: `fee_setup`, `fee_sms_sender`;
+  - top-ups: `addon_email_500`, `addon_ai_20`;
+  - the old Free and Basic plans and the member/SMS/storage add-ons are now inactive.
+- A trigger on tenant insert creates a `pending_payment` subscription for NEW churches only.
+- `apply_subscription_payment_callback` now handles activation (setup fee), renewal (extends from the period end) and fees. It's callable by the service role only, with `search_path=''`.
+
+**`initiate-subscription-stk`:**
+- Uses Vestry's IntaSend account; the `VESTRY_INTASEND_*` secrets are set on staging.
+- Only church admins can use it.
+- The setup fee is decided on the server, and the payer covers the M-Pesa fee (CUSTOMER-PAYS).
+- A new `check` action confirms a payment only after the IntaSend status API verifies the reference and amount.
+- `intasend-webhook` also confirms `sub_` payments the same way.
+- The never-configured platform-Daraja `subscription-payment-webhook` is retired (it was not deployed on staging).
+
+**Frontend:**
+- The Billing page is rebuilt.
+- The staff app is locked to Billing while a church is awaiting payment, or more than 7 days after its period ends (a banner shows during the grace period). Staff who aren't admins are told to ask their administrator.
+- The landing page pricing and copy match the quotation, with no "free" claims left.
+
+**Migration `20261128100000`:** `public_sermons` / `public_sermon` return the topic and the first 10 sentences of published sermons. The sermons table stays members-only, and the public pages use these functions.
+
+**Evidence:**
+- Rolled-back transaction tests on staging: billing 14/14, sermons 7/7 (the sermon checks ran as the `anon` role).
+- P1 175/175 (adds `billingAccess`); P2 53/53 (subscription contracts rewritten for IntaSend); node tests 65/65; typecheck 408; build OK.
+- Browser canary `staging-canary-billing-sermons.spec.ts` on Preview `vestry-92y36v0ng` (built from `7e91bee`) passed 4/4:
+  - Church A (existing church) is not locked and sees the three plans;
+  - Church B, set to pending for the test, is sent to Billing, and its first payment totals KSh 20,500;
+  - Church B's staff account sees "ask your administrator";
+  - an anonymous visitor sees the first 10 sentences only.
+- The test state was removed afterwards (0 subscription rows, 0 QA sermons, 0 attempts).
+
+**Pre-flight SQL:**
+- It now covers 344 versions / 32 recovery and adds billing checks 57–60. A run on staging shows no drift.
+- A7 is split into two files (part 1, part 2) because the CLI returns only the last result.
+
+**Not yet tested:** a live subscription payment. No product costs less than KSh 100, and top-ups need an active plan.
+
 ## Security observations queued for later phases
 - `public.tenants` stores provider credentials (`daraja_consumer_secret`, `at_api_key`, `whatsapp_access_token`, …) in ordinary columns → Phase 5 RLS/column-privilege review.
 
