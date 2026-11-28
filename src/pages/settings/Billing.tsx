@@ -1,453 +1,288 @@
-import { useState } from 'react';
-import { motion, AnimatePresence } from 'framer-motion';
+// Billing & subscription (migration 20261128090000). Plans and prices follow the
+// Vestry Hub quotation; amounts are read from the server catalog. Payments go to
+// Vestry's IntaSend account by M-Pesa and are confirmed only by the server.
+import { useEffect, useRef, useState } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { format } from 'date-fns';
+import { Check, X, Loader2, CreditCard, Users, HardDrive, Mail, Bot, Receipt, Smartphone } from 'lucide-react';
+import { toast } from 'sonner';
 import { useSubscription } from '@/hooks/useSubscription';
 import { useChurch } from '@/contexts/ChurchContext';
-import { PLANS, ADD_ONS } from '@/config/plans';
+import { usePermissions } from '@/hooks/usePermissions';
+import { PLANS, ADD_ONS, SELLABLE_PLANS, SETUP_FEE_KES, isUnlimited, type PlanKey } from '@/config/plans';
+import { billingAccess, graceDaysLeft } from '@/lib/billingAccess';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
-import { Progress } from '@/components/ui/progress';
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
-import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
 import { supabase } from '@/integrations/supabase/client';
-import { Check, Crown, Zap, Users, HardDrive, Mail, MessageSquare, Bot, Loader2 } from 'lucide-react';
-import { toast } from 'sonner';
+
+type Purchase = { productCode: string; title: string; price: number; kind: 'plan' | 'addon' };
+type PayState = 'idle' | 'sending' | 'waiting' | 'success' | 'failed' | 'slow';
+
+// The function guard (T17) already puts the server's own message on error.message.
+const errText = (e: unknown, fallback: string) => (e instanceof Error && e.message) || fallback;
+const kes = (n: number) => `KSh ${Number(n).toLocaleString()}`;
+const POLL_MS = 5000, POLL_LIMIT = 36; // ~3 minutes
 
 export default function Billing() {
-  const { subscription, plan, limits, usage, isLoading, catalogByCode } = useSubscription();
+  const { subscription, limits, usage, isLoading, catalogByCode } = useSubscription();
   const { tenantId } = useChurch();
-  const [activeTab, setActiveTab] = useState('subscription');
-  const [paymentModal, setPaymentModal] = useState<{ 
-    show: boolean; 
-    type: 'plan' | 'addon'; 
-    item?: any; 
-    price?: number;
-    productCode?: string;
-  }>({ show: false, type: 'plan' });
-  const [paymentPhone, setPaymentPhone] = useState('');
-  const [paymentLoading, setPaymentLoading] = useState(false);
+  const { isAdmin } = usePermissions();
+  const qc = useQueryClient();
+  const access = billingAccess(subscription as never);
+  const sub = subscription as (typeof subscription & { activated_at?: string | null; setup_fee_paid_at?: string | null }) | null | undefined;
+  const awaiting = access === 'pending_payment';
+  const currentKey = (sub?.plan ?? 'free') as PlanKey;
+  const paidPlan = !awaiting && access !== 'legacy' && SELLABLE_PLANS.includes(currentKey as never);
 
-  if (isLoading) {
-    return (
-      <div className="p-6 space-y-6">
-        <div className="animate-pulse space-y-4">
-          <div className="h-8 bg-slate-200 rounded w-1/4"></div>
-          <div className="h-32 bg-slate-200 rounded"></div>
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
-            {[...Array(4)].map((_, i) => (
-              <div key={i} className="h-64 bg-slate-200 rounded"></div>
+  const [purchase, setPurchase] = useState<Purchase | null>(null);
+  const [phone, setPhone] = useState('');
+  const [payState, setPayState] = useState<PayState>('idle');
+  const [payMessage, setPayMessage] = useState('');
+  const [attemptId, setAttemptId] = useState<string | null>(null);
+  const polls = useRef(0);
+  const [tick, setTick] = useState(0);
+
+  const { data: history = [] } = useQuery({
+    queryKey: ['billing-history', tenantId],
+    queryFn: async () => {
+      const { data, error } = await supabase.from('billing_history')
+        .select('id, created_at, description, amount, currency, payment_reference, payment_status')
+        .eq('tenant_id', tenantId!).order('created_at', { ascending: false }).limit(24);
+      if (error) throw error;
+      return data ?? [];
+    },
+    enabled: !!tenantId,
+  });
+
+  const price = (code: string, fallback: number) => Number(catalogByCode?.[code]?.amount_kes ?? fallback);
+  const setupFee = price('fee_setup', SETUP_FEE_KES);
+  const includesSetup = awaiting && !sub?.setup_fee_paid_at;
+  const total = purchase ? purchase.price + (purchase.kind === 'plan' && includesSetup ? setupFee : 0) : 0;
+
+  // Poll the server (which asks IntaSend) until the payment is confirmed or fails.
+  useEffect(() => {
+    if (payState !== 'waiting' || !attemptId) return;
+    const t = setTimeout(async () => {
+      polls.current += 1;
+      const { data, error } = await supabase.functions.invoke('initiate-subscription-stk', { body: { action: 'check', attempt_id: attemptId } });
+      if (error) { setPayState('slow'); setPayMessage(errText(error, 'Could not check the payment.')); return; }
+      if (data?.status === 'success') {
+        setPayState('success');
+        await Promise.all([qc.invalidateQueries({ queryKey: ['subscription', tenantId] }), qc.invalidateQueries({ queryKey: ['billing-history', tenantId] })]);
+        toast.success('Payment received. Thank you!');
+      } else if (data?.status === 'failed' || data?.status === 'cancelled') {
+        setPayState('failed');
+        setPayMessage(data.status === 'cancelled' ? 'The M-Pesa request was cancelled.' : `The payment did not go through${data?.detail ? `: ${data.detail}` : '.'}`);
+      } else if (polls.current >= POLL_LIMIT) {
+        setPayState('slow');
+        setPayMessage('Still waiting for M-Pesa to confirm. If you paid, check again in a minute.');
+      } else {
+        setTick((x) => x + 1); // still pending: poll again
+      }
+    }, POLL_MS);
+    return () => clearTimeout(t);
+  }, [payState, attemptId, tick, qc, tenantId]);
+
+  if (isLoading) return <div className="p-6"><Loader2 className="h-6 w-6 animate-spin text-slate-400" /></div>;
+
+  const open = (p: Purchase) => { setPurchase(p); setPayState('idle'); setPayMessage(''); setAttemptId(null); polls.current = 0; };
+
+  const pay = async () => {
+    if (!purchase) return;
+    setPayState('sending');
+    const { data, error } = await supabase.functions.invoke('initiate-subscription-stk', { body: { action: 'start', product_code: purchase.productCode, phone } });
+    if (error) { setPayState('failed'); setPayMessage(errText(error, 'Could not start the M-Pesa payment.')); return; }
+    if (data?.scheduled_downgrade) {
+      setPayState('success');
+      setPayMessage(`Your plan changes on ${format(new Date(data.effective_at), 'd MMM yyyy')}.`);
+      await qc.invalidateQueries({ queryKey: ['subscription', tenantId] });
+      return;
+    }
+    setAttemptId(data.attempt_id);
+    polls.current = 0;
+    setPayState('waiting');
+    setPayMessage(`Check your phone and enter your M-Pesa PIN to pay ${kes(data.amount_kes)} (plus the M-Pesa fee).`);
+  };
+
+  const usageItems = [
+    { label: 'Members', used: usage.members, limit: limits.members, icon: Users },
+    { label: 'Storage', used: usage.storage_gb, limit: limits.storage_gb, icon: HardDrive, unit: 'GB' },
+    { label: 'Emails this month', used: usage.email, limit: limits.email, icon: Mail },
+    { label: 'AI requests this month', used: usage.ai, limit: limits.ai, icon: Bot },
+  ];
+
+  return (
+    <div className="space-y-6 p-6 font-jakarta">
+      <div>
+        <h1 className="text-2xl font-bold text-slate-900 dark:text-white">Billing & Subscription</h1>
+        <p className="mt-0.5 text-sm text-slate-500">Prices include VAT. Pay by M-Pesa; the M-Pesa processing fee is added at payment.</p>
+      </div>
+
+      {/* Status */}
+      <Card data-testid="billing-status" data-access={access}>
+        <CardContent className="flex flex-wrap items-center justify-between gap-4 p-5">
+          {awaiting ? (
+            <div>
+              <p className="text-lg font-semibold text-slate-900 dark:text-white">Activate your church</p>
+              <p className="text-sm text-slate-600 dark:text-slate-300">Choose a plan below. Your first payment is the onboarding and setup fee ({kes(setupFee)}) plus the first month.</p>
+            </div>
+          ) : access === 'legacy' ? (
+            <div>
+              <p className="text-lg font-semibold text-slate-900 dark:text-white">Legacy account</p>
+              <p className="text-sm text-slate-600 dark:text-slate-300">Your church's current access is unchanged. You can move to one of the plans below at any time.</p>
+            </div>
+          ) : (
+            <>
+              <div>
+                <p className="text-lg font-semibold text-slate-900 dark:text-white">{PLANS[currentKey]?.name ?? currentKey} plan</p>
+                <p className="text-sm text-slate-600 dark:text-slate-300">
+                  {access === 'active' && sub?.current_period_end && <>Paid until {format(new Date(sub.current_period_end), 'd MMM yyyy')}.</>}
+                  {access === 'grace' && <>Your period has ended. Renew within {graceDaysLeft(sub as never)} day(s) to keep access.</>}
+                  {access === 'lapsed' && <>Your subscription has ended. Renew to continue using Vestry Hub.</>}
+                  {sub?.pending_plan && <> Changes to {PLANS[sub.pending_plan as PlanKey]?.name ?? sub.pending_plan} on {sub.downgrade_effective_at ? format(new Date(sub.downgrade_effective_at), 'd MMM yyyy') : 'the next billing date'}.</>}
+                </p>
+              </div>
+              {isAdmin && paidPlan && (
+                <Button data-testid="renew-plan" onClick={() => open({ productCode: PLANS[currentKey].productCode, title: `${PLANS[currentKey].name} plan: one month`, price: price(PLANS[currentKey].productCode, PLANS[currentKey].price), kind: 'plan' })}>
+                  <CreditCard className="mr-2 h-4 w-4" />Pay next month
+                </Button>
+              )}
+            </>
+          )}
+        </CardContent>
+      </Card>
+
+      {/* Plans */}
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
+        {SELLABLE_PLANS.map((key) => {
+          const p = PLANS[key];
+          const amount = price(p.productCode, p.price);
+          const isCurrent = paidPlan && currentKey === key;
+          return (
+            <Card key={key} data-testid={`plan-card-${key}`} className={isCurrent ? 'ring-2' : ''} style={isCurrent ? ({ '--tw-ring-color': p.color } as React.CSSProperties) : undefined}>
+              <CardHeader className="pb-3">
+                <div className="flex items-center justify-between">
+                  <CardTitle style={{ color: p.color }}>{p.name}</CardTitle>
+                  {isCurrent && <Badge style={{ backgroundColor: p.color }} className="text-white">Current</Badge>}
+                </div>
+                <p className="text-2xl font-bold text-slate-900 dark:text-white">{kes(amount)}<span className="text-sm font-normal text-slate-500"> / month</span></p>
+                <p className="text-xs text-slate-500">{p.bestFor}</p>
+              </CardHeader>
+              <CardContent className="space-y-4">
+                <ul className="space-y-1.5">
+                  {p.features.map((f) => <li key={f} className="flex gap-2 text-sm text-slate-700 dark:text-slate-300"><Check className="mt-0.5 h-4 w-4 shrink-0 text-emerald-500" />{f}</li>)}
+                  {p.excluded.map((f) => <li key={f} className="flex gap-2 text-sm text-slate-400"><X className="mt-0.5 h-4 w-4 shrink-0" />{f}</li>)}
+                </ul>
+                {isAdmin && !isCurrent && (
+                  <Button className="w-full" variant={awaiting ? 'default' : 'outline'} onClick={() => open({ productCode: p.productCode, title: `${p.name} plan: one month`, price: amount, kind: 'plan' })}>
+                    {awaiting ? `Activate with ${p.name}` : `Switch to ${p.name}`}
+                  </Button>
+                )}
+              </CardContent>
+            </Card>
+          );
+        })}
+      </div>
+
+      {/* Usage */}
+      {!awaiting && (
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-4">
+          {usageItems.map((u) => {
+            const unlimited = isUnlimited(u.limit);
+            const pct = !unlimited && u.limit > 0 ? Math.min(100, (u.used / u.limit) * 100) : 0;
+            return (
+              <Card key={u.label}><CardContent className="space-y-2 p-4">
+                <div className="flex items-center gap-2 text-sm font-medium text-slate-900 dark:text-white"><u.icon className="h-4 w-4 text-slate-500" />{u.label}</div>
+                <p className="text-sm text-slate-600 dark:text-slate-300">
+                  {u.unit ? `${Number(u.used).toLocaleString(undefined, { maximumFractionDigits: 2 })} GB` : Number(u.used).toLocaleString()}
+                  {' of '}{unlimited ? 'unlimited' : u.limit > 0 ? `${u.limit.toLocaleString()}${u.unit ? ' GB' : ''}` : 'not included'}
+                </p>
+                {!unlimited && u.limit > 0 && <div className="h-2 overflow-hidden rounded-full bg-slate-200"><div className={`h-full ${pct < 80 ? 'bg-emerald-500' : 'bg-red-500'}`} style={{ width: `${pct}%` }} /></div>}
+              </CardContent></Card>
+            );
+          })}
+        </div>
+      )}
+
+      {/* Top-ups */}
+      {isAdmin && paidPlan && (
+        <div>
+          <h3 className="mb-1 text-lg font-semibold text-slate-900 dark:text-white">Top-ups</h3>
+          <p className="mb-3 text-sm text-slate-500">For when you reach this month's allowance. Unused top-ups do not carry over.</p>
+          <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+            {ADD_ONS.map((a) => (
+              <Card key={a.key}><CardContent className="flex items-center justify-between gap-3 p-4">
+                <div><p className="font-medium text-slate-900 dark:text-white">{a.icon} {a.label}</p><p className="text-sm text-slate-500">{a.unit}: {kes(price(a.productCode, a.price))}</p></div>
+                <Button variant="outline" onClick={() => open({ productCode: a.productCode, title: `${a.label} (${a.unit})`, price: price(a.productCode, a.price), kind: 'addon' })}>Buy</Button>
+              </CardContent></Card>
             ))}
           </div>
         </div>
-      </div>
-    );
-  }
+      )}
 
-  const openPaymentModal = (type: 'plan' | 'addon', item: any, fallbackPrice: number) => {
-    const productCode = item.productCode;
-    const canonicalAmount = Number(catalogByCode?.[productCode]?.amount_kes ?? fallbackPrice);
-    setPaymentModal({ show: true, type, item, price: canonicalAmount, productCode });
-  };
-
-  const initiatePayment = async () => {
-    if (!paymentModal.productCode) return;
-    if (!paymentPhone.trim()) { toast.error('Enter the M-Pesa phone number to continue.'); return; }
-    setPaymentLoading(true);
-    try {
-      const { data, error } = await supabase.functions.invoke('initiate-subscription-stk', {
-        body: { product_code: paymentModal.productCode, phone: paymentPhone.trim() },
-      });
-      if (error) throw error;
-      if (data?.scheduled_downgrade) {
-        toast.success(`Downgrade scheduled for ${new Date(data.effective_at).toLocaleDateString()}.`);
-        setPaymentModal(prev => ({ ...prev, show: false }));
-      } else if (data?.unchanged) {
-        toast.info('You are already on this plan.');
-      } else {
-        toast.success(data?.customer_message || 'STK prompt sent. Complete the payment on your phone.');
-      }
-    } catch (error: any) {
-      toast.error(error?.message || 'Unable to start M-Pesa payment.');
-    } finally {
-      setPaymentLoading(false);
-    }
-  };
-
-  const getUsageColor = (percent: number) => {
-    if (percent < 60) return 'bg-emerald-500';
-    if (percent < 80) return 'bg-amber-500';
-    return 'bg-red-500';
-  };
-
-  const getUsagePercent = (used: number, limit: number) => {
-    return limit > 0 ? Math.min((used / limit) * 100, 100) : 0;
-  };
-
-  return (
-    <div className="p-6 space-y-6 font-jakarta">
-      <div>
-        <h1 className="text-2xl font-bold text-slate-900">Billing & Subscription</h1>
-        <p className="text-sm text-slate-500 mt-0.5">
-          Manage your subscription plan and billing preferences
-        </p>
+      {/* History */}
+      <div data-testid="billing-history">
+        <h3 className="mb-3 flex items-center gap-2 text-lg font-semibold text-slate-900 dark:text-white"><Receipt className="h-5 w-5" />Payment history</h3>
+        <Card><CardContent className="p-0">
+          {history.length === 0 ? <p className="p-6 text-center text-sm text-slate-500">No payments yet.</p> : (
+            <table className="w-full text-sm">
+              <tbody>{history.map((h) => (
+                <tr key={h.id} className="border-b border-slate-100 last:border-0 dark:border-slate-800">
+                  <td className="p-3 text-slate-500">{format(new Date(h.created_at), 'd MMM yyyy')}</td>
+                  <td className="p-3 text-slate-900 dark:text-white">{h.description}</td>
+                  <td className="p-3 text-right font-medium">{kes(Number(h.amount))}</td>
+                  <td className="hidden p-3 text-slate-500 md:table-cell">{h.payment_reference ?? ''}</td>
+                </tr>))}</tbody>
+            </table>)}
+        </CardContent></Card>
       </div>
 
-      <Tabs value={activeTab} onValueChange={setActiveTab} className="w-full">
-        <TabsList className="grid w-full grid-cols-2">
-          <TabsTrigger value="subscription">Subscription</TabsTrigger>
-          <TabsTrigger value="addons">Add-ons</TabsTrigger>
-        </TabsList>
-
-        <AnimatePresence mode="wait">
-          <TabsContent key={activeTab} value="subscription" className="mt-6">
-            <motion.div
-              initial={{ opacity: 0, y: 12 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: -12 }}
-              transition={{ duration: 0.2 }}
-              className="space-y-6"
-            >
-              {/* Current Plan Card */}
-              <motion.div layout>
-                <Card 
-                  className="relative overflow-hidden"
-                  style={{ 
-                    boxShadow: `0 0 0 2px ${plan.color}40`,
-                    borderColor: plan.color + '20'
-                  }}
-                >
-                  <CardHeader className="pb-4">
-                    <div className="flex items-center justify-between">
-                      <div>
-                        <CardTitle className="text-xl" style={{ color: plan.color }}>
-                          {plan.name} Plan
-                        </CardTitle>
-                        <p className="text-2xl font-bold text-slate-900 mt-1">
-                          {plan.priceLabel}
-                        </p>
-                      </div>
-                      <motion.div
-                        initial={{ scale: 0 }}
-                        animate={{ scale: 1 }}
-                        transition={{ type: 'spring', stiffness: 300 }}
-                      >
-                        <Badge 
-                          className="text-white font-semibold"
-                          style={{ backgroundColor: plan.color }}
-                        >
-                          Current Plan
-                        </Badge>
-                      </motion.div>
-                    </div>
-                  </CardHeader>
-                  <CardContent>
-                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                      <div>
-                        <h4 className="font-semibold text-slate-900 mb-2">Features</h4>
-                        <ul className="space-y-1">
-                          {plan.features.map((feature, index) => (
-                            <li key={index} className="flex items-center gap-2 text-sm text-slate-600">
-                              <Check className="h-4 w-4 text-emerald-500" />
-                              {feature}
-                            </li>
-                          ))}
-                        </ul>
-                      </div>
-                      <div className="flex items-center justify-center">
-                        {plan.name === 'Pro' ? (
-                          <div className="text-center">
-                            <Crown className="h-12 w-12 text-amber-500 mx-auto mb-2" />
-                            <p className="text-lg font-semibold text-slate-900">
-                              You're on our best plan! 🎉
-                            </p>
-                          </div>
-                        ) : (
-                          <Button 
-                            size="lg"
-                            style={{ backgroundColor: plan.color }}
-                            className="text-white hover:opacity-90"
-                            onClick={() => {
-                              const nextPlan = plan.name === 'Free' ? 'basic' : 
-                                             plan.name === 'Basic' ? 'growth' : 'pro';
-                              openPaymentModal('plan', PLANS[nextPlan], PLANS[nextPlan].price);
-                            }}
-                          >
-                            <Zap className="h-4 w-4 mr-2" />
-                            Upgrade Plan
-                          </Button>
-                        )}
-                      </div>
-                    </div>
-                  </CardContent>
-                </Card>
-              </motion.div>
-
-              {/* All Plans Grid */}
-              <div>
-                <h3 className="text-lg font-semibold text-slate-900 mb-4">All Plans</h3>
-                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
-                  {Object.entries(PLANS).map(([key, planData], index) => {
-                    const isCurrent = plan.name.toLowerCase() === key;
-                    const isUpgrade = PLANS[key].price > plan.price;
-                    const isDowngrade = PLANS[key].price < plan.price && PLANS[key].price > 0;
-                    
-                    return (
-                      <motion.div
-                        key={key}
-                        initial={{ opacity: 0, y: 20 }}
-                        animate={{ opacity: 1, y: 0 }}
-                        transition={{ delay: index * 0.08, type: 'spring', stiffness: 300 }}
-                        whileHover={!isCurrent ? { scale: 1.02, y: -4 } : {}}
-                      >
-                        <Card 
-                          className={`relative h-full ${isCurrent ? 'ring-2' : 'hover:shadow-lg transition-shadow'}`}
-                          style={isCurrent ? ({
-                            '--tw-ring-color': planData.color,
-                            backgroundColor: planData.color + '05'
-                          } as React.CSSProperties) : undefined}
-                        >
-                          <CardHeader className="pb-4">
-                            <div className="flex items-center justify-between">
-                              <CardTitle 
-                                className="text-lg"
-                                style={{ color: planData.color }}
-                              >
-                                {planData.name}
-                              </CardTitle>
-                              {key === 'growth' && !isCurrent && (
-                                <Badge variant="secondary" className="text-xs">
-                                  Most Popular
-                                </Badge>
-                              )}
-                            </div>
-                            <p className="text-xl font-bold text-slate-900">
-                              {planData.priceLabel}
-                            </p>
-                          </CardHeader>
-                          <CardContent className="space-y-4">
-                            <ul className="space-y-1">
-                              {planData.features.slice(0, 4).map((feature, idx) => (
-                                <li key={idx} className="flex items-center gap-2 text-xs text-slate-600">
-                                  <Check className="h-3 w-3 text-emerald-500" />
-                                  {feature}
-                                </li>
-                              ))}
-                            </ul>
-                            
-                            {!isCurrent && (
-                              <Button 
-                                className="w-full"
-                                variant={isUpgrade ? "default" : "outline"}
-                                style={isUpgrade ? { backgroundColor: planData.color } : {}}
-                                onClick={() => openPaymentModal('plan', planData, planData.price)}
-                              >
-                                {isUpgrade ? 'Upgrade' : isDowngrade ? 'Downgrade' : 'Select'} to {planData.name}
-                              </Button>
-                            )}
-                          </CardContent>
-                        </Card>
-                      </motion.div>
-                    );
-                  })}
+      {/* Payment dialog */}
+      <Dialog open={!!purchase} onOpenChange={(o) => { if (!o && payState !== 'sending') setPurchase(null); }}>
+        <DialogContent className="max-w-md" data-testid="pay-dialog">
+          <DialogHeader>
+            <DialogTitle>Pay by M-Pesa</DialogTitle>
+            <DialogDescription>Payments go to Vestry Hub through IntaSend.</DialogDescription>
+          </DialogHeader>
+          {purchase && (
+            <div className="space-y-4">
+              <div className="space-y-1 rounded-lg bg-slate-50 p-4 text-sm dark:bg-slate-800">
+                <div className="flex justify-between"><span>{purchase.title}</span><span>{kes(purchase.price)}</span></div>
+                {purchase.kind === 'plan' && includesSetup && <div className="flex justify-between"><span>Onboarding and setup fee</span><span>{kes(setupFee)}</span></div>}
+                <div className="flex justify-between border-t border-slate-200 pt-1 font-semibold dark:border-slate-700"><span>Total (VAT inclusive)</span><span data-testid="pay-total">{kes(total)}</span></div>
+                <p className="pt-1 text-xs text-slate-500">IntaSend adds its M-Pesa processing fee (about 3%) to the amount on your phone.</p>
+              </div>
+              {(payState === 'idle' || payState === 'failed') && (
+                <>
+                  <div className="space-y-1.5">
+                    <Label htmlFor="billing-phone">M-Pesa number</Label>
+                    <Input id="billing-phone" value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="0712 345 678" inputMode="tel" />
+                  </div>
+                  {payState === 'failed' && <p className="text-sm text-red-600">{payMessage}</p>}
+                  <Button className="w-full bg-green-600 text-white hover:bg-green-700" disabled={!phone.trim()} onClick={pay}><Smartphone className="mr-2 h-4 w-4" />Send M-Pesa prompt</Button>
+                </>
+              )}
+              {payState === 'sending' && <p className="flex items-center gap-2 text-sm"><Loader2 className="h-4 w-4 animate-spin" />Sending the M-Pesa prompt…</p>}
+              {payState === 'waiting' && <p className="flex items-center gap-2 text-sm" data-testid="pay-waiting"><Loader2 className="h-4 w-4 animate-spin" />{payMessage}</p>}
+              {payState === 'slow' && (
+                <div className="space-y-2">
+                  <p className="text-sm text-amber-700">{payMessage}</p>
+                  <Button variant="outline" className="w-full" onClick={() => { polls.current = 0; setPayState('waiting'); }}>Check again</Button>
                 </div>
-              </div>
-
-              {/* Usage Progress Bars */}
-              <div>
-                <h3 className="text-lg font-semibold text-slate-900 mb-4">Usage Overview</h3>
-                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-                  {[
-                    { label: 'Members', used: usage.members, limit: limits.members, icon: Users },
-                    { label: 'Storage', used: usage.storage_gb, limit: limits.storage_gb, icon: HardDrive, unit: 'GB' },
-                    { label: 'SMS Credits', used: usage.sms, limit: limits.sms, icon: MessageSquare },
-                    { label: 'Email Credits', used: usage.email, limit: limits.email, icon: Mail },
-                    { label: 'AI Credits', used: usage.ai, limit: limits.ai, icon: Bot },
-                  ].map((item, index) => {
-                    const percent = getUsagePercent(item.used, item.limit);
-                    const colorClass = getUsageColor(percent);
-                    
-                    return (
-                      <motion.div
-                        key={item.label}
-                        initial={{ opacity: 0, scale: 0.9 }}
-                        animate={{ opacity: 1, scale: 1 }}
-                        transition={{ delay: index * 0.1, type: 'spring' }}
-                      >
-                        <Card>
-                          <CardContent className="p-4">
-                            <div className="flex items-center gap-3 mb-3">
-                              <item.icon className="h-5 w-5 text-slate-500" />
-                              <span className="font-medium text-slate-900">{item.label}</span>
-                            </div>
-                            <div className="space-y-2">
-                              <div className="flex justify-between text-sm">
-                                <span className="text-slate-600">
-                                  {item.unit === 'GB' && item.used * 1024 < 1
-                                    ? `${Math.ceil(item.used * 1024 * 1024).toLocaleString()} KB`
-                                    : item.unit === 'GB' && item.used < 1
-                                    ? `${(item.used * 1024).toLocaleString(undefined, { maximumFractionDigits: 1 })} MB`
-                                    : `${item.used.toLocaleString(undefined, { maximumFractionDigits: 2 })}${item.unit ? ` ${item.unit}` : ''}`} used
-                                </span>
-                                <span className="text-slate-500">
-                                  {item.limit.toLocaleString()}{item.unit ? ` ${item.unit}` : ''} limit
-                                </span>
-                              </div>
-                              <div className="relative h-2 bg-slate-200 rounded-full overflow-hidden">
-                                <motion.div
-                                  className={`h-full ${colorClass} rounded-full`}
-                                  initial={{ width: '0%' }}
-                                  animate={{ width: `${percent}%` }}
-                                  transition={{ duration: 1, type: 'spring', stiffness: 100 }}
-                                />
-                              </div>
-                              <p className="text-xs text-slate-500">
-                                {percent.toFixed(1)}% used
-                              </p>
-                            </div>
-                          </CardContent>
-                        </Card>
-                      </motion.div>
-                    );
-                  })}
+              )}
+              {payState === 'success' && (
+                <div className="space-y-2 text-center" data-testid="pay-success">
+                  <Check className="mx-auto h-8 w-8 text-emerald-500" />
+                  <p className="text-sm font-medium">{payMessage || 'Payment received. Thank you!'}</p>
+                  <Button className="w-full" onClick={() => setPurchase(null)}>Done</Button>
                 </div>
-              </div>
-
-              {/* Billing History */}
-              <div>
-                <h3 className="text-lg font-semibold text-slate-900 mb-4">Billing History</h3>
-                <Card>
-                  <CardContent className="p-8 text-center">
-                    <div className="text-slate-400 mb-2">📄</div>
-                    <p className="text-slate-600 mb-1">No billing history yet</p>
-                    <p className="text-sm text-slate-500">
-                      Your payment history will appear here once you make your first payment.
-                    </p>
-                  </CardContent>
-                </Card>
-              </div>
-            </motion.div>
-          </TabsContent>
-
-          <TabsContent key="addons" value="addons">
-            <motion.div
-              initial={{ opacity: 0, y: 12 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: -12 }}
-              transition={{ duration: 0.2 }}
-              className="space-y-6"
-            >
-              <div>
-                <h3 className="text-lg font-semibold text-slate-900 mb-2">Add-ons</h3>
-                <p className="text-sm text-slate-500 mb-6">
-                  Boost your plan with additional capacity when you need it.
-                </p>
-              </div>
-
-              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-                {ADD_ONS.map((addon, index) => {
-                  const currentAddons = subscription?.[addon.key] ?? 0;
-                  
-                  return (
-                    <motion.div
-                      key={addon.key}
-                      initial={{ opacity: 0, y: 20 }}
-                      animate={{ opacity: 1, y: 0 }}
-                      transition={{ delay: index * 0.08, type: 'spring', stiffness: 300 }}
-                      whileHover={{ scale: 1.02, y: -4 }}
-                    >
-                      <Card className="h-full hover:shadow-lg transition-shadow">
-                        <CardHeader className="pb-4">
-                          <div className="flex items-center gap-3">
-                            <span className="text-2xl">{addon.icon}</span>
-                            <div>
-                              <CardTitle className="text-lg">{addon.label}</CardTitle>
-                              <p className="text-sm text-slate-500">{addon.unit}</p>
-                            </div>
-                          </div>
-                        </CardHeader>
-                        <CardContent className="space-y-4">
-                          <div className="text-center">
-                            <p className="text-2xl font-bold text-slate-900">
-                              KSh {addon.price.toLocaleString()}
-                            </p>
-                            <p className="text-sm text-slate-500">per month</p>
-                          </div>
-                          
-                          {currentAddons > 0 && (
-                            <div className="bg-emerald-50 border border-emerald-200 rounded-lg p-3">
-                              <p className="text-sm text-emerald-700 font-medium">
-                                You have +{currentAddons.toLocaleString()} from add-ons
-                              </p>
-                            </div>
-                          )}
-                          
-                          <Button 
-                            className="w-full"
-                            onClick={() => openPaymentModal('addon', addon, addon.price)}
-                          >
-                            Buy {addon.unit}
-                          </Button>
-                        </CardContent>
-                      </Card>
-                    </motion.div>
-                  );
-                })}
-              </div>
-            </motion.div>
-          </TabsContent>
-        </AnimatePresence>
-      </Tabs>
-
-      {/* Payment Modal */}
-      <Dialog open={paymentModal.show} onOpenChange={(open) => setPaymentModal(prev => ({ ...prev, show: open }))}>
-        <DialogContent className="max-w-md">
-          <motion.div
-            initial={{ scale: 0.9, opacity: 0 }}
-            animate={{ scale: 1, opacity: 1 }}
-            transition={{ type: 'spring', stiffness: 300 }}
-          >
-            <DialogHeader>
-              <DialogTitle>
-                {paymentModal.type === 'plan' ? 'Upgrade Plan' : 'Purchase Add-on'}
-              </DialogTitle>
-            </DialogHeader>
-            
-            <div className="space-y-4 py-4">
-              <div className="text-center">
-                <h3 className="text-lg font-semibold text-slate-900">
-                  {paymentModal.type === 'plan' 
-                    ? `${paymentModal.item?.name} Plan` 
-                    : paymentModal.item?.label
-                  }
-                </h3>
-                <p className="text-2xl font-bold text-slate-900 mt-1">
-                  KSh {paymentModal.price?.toLocaleString()}
-                  {paymentModal.type === 'plan' ? '/month' : '/month'}
-                </p>
-              </div>
-
-              <div className="bg-slate-50 rounded-lg p-4 space-y-3">
-                <h4 className="font-semibold text-slate-900">Pay with M-Pesa</h4>
-                <p className="text-sm text-slate-600">The amount is loaded from VestryHub's server-side subscription catalog. Enter the phone that should receive the STK prompt.</p>
-                <Input
-                  value={paymentPhone}
-                  onChange={(e) => setPaymentPhone(e.target.value)}
-                  placeholder="07XXXXXXXX or 2547XXXXXXXX"
-                  inputMode="tel"
-                />
-              </div>
-
-              <Button
-                className="w-full bg-green-600 hover:bg-green-700 text-white"
-                onClick={initiatePayment}
-                disabled={paymentLoading}
-              >
-                {paymentLoading ? <Loader2 className="h-4 w-4 mr-2 animate-spin" /> : null}
-                {paymentLoading ? 'Sending STK Prompt…' : 'Pay with M-Pesa'}
-              </Button>
+              )}
             </div>
-          </motion.div>
+          )}
         </DialogContent>
       </Dialog>
     </div>

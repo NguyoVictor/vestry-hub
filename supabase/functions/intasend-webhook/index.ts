@@ -40,6 +40,35 @@ Deno.serve(async (req) => {
     );
   };
 
+  // Church subscription payments (api_ref = "sub_<attempt id>") go to Vestry's own
+  // IntaSend account. Verified with the status API using VESTRY's key before applying.
+  if (apiRef.startsWith("sub_")) {
+    const attemptId = apiRef.slice(4);
+    if (!/^[0-9a-f-]{36}$/i.test(attemptId)) { await log("unmatched", "bad subscription reference"); return json({ ok: true, ignored: "unmatched" }); }
+    const { data: attempt } = await db.from("subscription_payment_attempts")
+      .select("id, tenant_id, status, expected_amount").eq("id", attemptId).eq("checkout_request_id", invoiceId).maybeSingle();
+    if (!attempt) { await log("unmatched", "no subscription attempt with this reference + invoice"); return json({ ok: true, ignored: "unmatched" }); }
+    if (attempt.status !== "pending") { await log("ignored", `subscription attempt already ${attempt.status}`, attempt.tenant_id); return json({ ok: true, ignored: "transition" }); }
+    const incoming = mapState(state);
+    if (incoming === "failed") {
+      await db.rpc("apply_subscription_payment_callback", { p_checkout_request_id: invoiceId, p_result_code: state === "FAILED" ? 1 : 1032,
+        p_result_desc: String(body.failed_reason ?? state).slice(0, 200), p_amount: null, p_receipt: null, p_phone: null, p_raw_callback: {} });
+      await log("applied", `subscription ${state}`, attempt.tenant_id);
+      return json({ ok: true });
+    }
+    if (incoming !== "confirmed") { await log("ignored", `subscription state ${state}`, attempt.tenant_id); return json({ ok: true, ignored: "state" }); }
+    const vestryKey = Deno.env.get("VESTRY_INTASEND_SECRET_KEY") ?? "";
+    if (!vestryKey) { await log("rejected", "Vestry IntaSend key not set", attempt.tenant_id); return json({ ok: true, ignored: "no_key" }); }
+    const status = await intasendPost("/payment/status/", vestryKey, { invoice_id: invoiceId });
+    const verdict = verifyStatusReply(status.status, status.json, apiRef, attempt.expected_amount);
+    if (!verdict.ok) { await log("rejected", `subscription not confirmed: ${verdict.reason}`.slice(0, 500), attempt.tenant_id); return json({ ok: true, ignored: "unverified" }); }
+    const { error } = await db.rpc("apply_subscription_payment_callback", { p_checkout_request_id: invoiceId, p_result_code: 0, p_result_desc: "COMPLETE",
+      p_amount: attempt.expected_amount, p_receipt: verdict.receipt, p_phone: null, p_raw_callback: {} });
+    if (error) { console.error("intasend-webhook: subscription apply failed", error.code); return json({ error: "update_failed" }, 500); }
+    await log("applied", "subscription confirmed", attempt.tenant_id);
+    return json({ ok: true });
+  }
+
   // Match the gift by BOTH our reference (api_ref = gift id) and the invoice id.
   const { data: gift } = await db.from("giving_records")
     .select("id, tenant_id, amount, payment_status, intasend_invoice_id")

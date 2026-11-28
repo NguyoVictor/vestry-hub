@@ -40,7 +40,8 @@ test('IntaSend webhook authenticates, re-verifies with the status API and never 
   assert.match(intasendWebhook, /rpc\(["']intasend_challenge_ok["']/, 'challenge checked against that church');
   assert.match(intasendWebhook, /\.eq\(["']tenant_id["'], church\)/, 'gift must belong to that church');
   assert.match(intasendWebhook, /rpc\(["']intasend_secret_for_tenant["']/, 're-verified with the church\'s own key');
-  assert.doesNotMatch(intasendWebhook, /INTASEND_SECRET_KEY|INTASEND_WEBHOOK_CHALLENGE/);
+  // Gifts never use a platform-wide key; Vestry's own key is only for subscription payments (sub_ refs).
+  assert.doesNotMatch(intasendWebhook, /(?<!VESTRY_)INTASEND_SECRET_KEY|INTASEND_WEBHOOK_CHALLENGE/);
   assert.match(intasendWebhook, /\/payment\/status\//, 'confirmation via status API');
   assert.match(intasendWebhook, /verifyStatusReply\(/, 'state + api_ref + amount + currency checked (shared, unit-tested)');
   assert.match(intasendWebhook, /nextStatus\(/, 'no downgrade of confirmed gifts');

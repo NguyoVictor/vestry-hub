@@ -1,8 +1,5 @@
 project_id = "xwbajophstetbnnemsyq"
 
-[functions.subscription-payment-webhook]
-verify_jwt = false
-
 [functions.process-email-queue]
 verify_jwt = false
 

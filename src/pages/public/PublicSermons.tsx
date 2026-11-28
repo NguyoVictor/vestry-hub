@@ -9,8 +9,9 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Skeleton } from '@/components/ui/skeleton';
 import GlareHover from '@/components/ui/GlareHover';
 import { motion } from 'framer-motion';
-import { Search, Play, FileText, Music, Calendar, User, BookOpen, LogIn } from 'lucide-react';
+import { Search, Calendar, User, BookOpen, LogIn } from 'lucide-react';
 import { format } from 'date-fns';
+import type { PublicSermonPreview } from '@/lib/publicSermons';
 
 export default function PublicSermons() {
   const { tenantId } = useParams<{ tenantId: string }>();
@@ -38,14 +39,10 @@ export default function PublicSermons() {
   const { data: sermons = [], isLoading } = useQuery({
     queryKey: ['public-sermons', tenantId],
     queryFn: async () => {
-      const { data, error } = await supabase
-        .from('sermons')
-        .select('*')
-        .eq('tenant_id', tenantId!)
-        .eq('is_published', true)
-        .order('sermon_date', { ascending: false });
+      // Public preview (20261128100000): published sermons only, topic + first 10 sentences.
+      const { data, error } = await supabase.rpc('public_sermons' as never, { p_tenant_id: tenantId! } as never);
       if (error) throw error;
-      return data || [];
+      return (data ?? []) as unknown as PublicSermonPreview[];
     },
     enabled: !!tenantId,
     staleTime: 60000,
@@ -184,23 +181,6 @@ export default function PublicSermons() {
                           </div>
                         )}
                         {/* Media badges */}
-                        <div className="absolute top-3 right-3 flex gap-2">
-                          {sermon.video_url && (
-                            <span className="px-2 py-1 rounded-full bg-red-500 text-white text-xs font-medium flex items-center gap-1">
-                              <Play className="h-3 w-3" />Video
-                            </span>
-                          )}
-                          {sermon.audio_url && (
-                            <span className="px-2 py-1 rounded-full bg-blue-500 text-white text-xs font-medium flex items-center gap-1">
-                              <Music className="h-3 w-3" />Audio
-                            </span>
-                          )}
-                          {sermon.manuscript && (
-                            <span className="px-2 py-1 rounded-full bg-emerald-500 text-white text-xs font-medium flex items-center gap-1">
-                              <FileText className="h-3 w-3" />Notes
-                            </span>
-                          )}
-                        </div>
                       </div>
 
                       {/* Content */}
@@ -213,6 +193,9 @@ export default function PublicSermons() {
                         <h3 className="font-bold text-lg text-slate-900 dark:text-white mb-2 font-jakarta line-clamp-2">
                           {sermon.title}
                         </h3>
+                        {sermon.excerpt && (
+                          <p className="mb-3 line-clamp-3 text-sm text-slate-600 dark:text-slate-400" data-testid="sermon-card-excerpt">{sermon.excerpt}</p>
+                        )}
                         <div className="space-y-1.5 text-sm text-slate-500 dark:text-slate-400 font-jakarta">
                           {sermon.speaker && (
                             <div className="flex items-center gap-2">

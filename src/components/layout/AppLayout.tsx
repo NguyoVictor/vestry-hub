@@ -14,6 +14,9 @@ import { toast } from "sonner";
 import { TABLES, COLS } from "@/lib/schema";
 import { permissionKeyForPath, usePermissions } from "@/hooks/usePermissions";
 import { NoAccessPanel } from "@/components/shared/NoAccessPanel";
+import { SubscriptionGraceBanner, SubscriptionLockedPanel } from "@/components/billing/SubscriptionGate";
+import { useBillingAccess } from "@/hooks/useBillingAccess";
+import { isBillingPath } from "@/lib/billingAccess";
 
 // ─── Branch switching helpers (sessionStorage-based) ─────────────────────────
 function getActiveBranch(): { id: string; name: string } | null {
@@ -130,9 +133,13 @@ export const AppLayout = () => {
     .filter(group => group.items.length > 0);
   const routeEnabled = isAdminPathEnabled(location.pathname, church.enabledModules);
   // T16: an area set to "no access" by the person's custom roles.
-  const { isNoAccess } = usePermissions();
+  const { isNoAccess, isAdmin } = usePermissions();
   const areaKey = permissionKeyForPath(location.pathname);
   const noAccess = !!areaKey && isNoAccess(areaKey);
+  // Billing (20261128090000): a new church awaiting activation, or one whose plan
+  // lapsed, can only open Billing until it pays.
+  const billing = useBillingAccess();
+  const billingLocked = billing.locked && !isBillingPath(location.pathname);
 
   if (!routeEnabled) return <Navigate to="/dashboard" replace state={{ disabledModulePath: location.pathname }} />;
 
@@ -315,8 +322,10 @@ export const AppLayout = () => {
           </div>
         )}
         <TopNavbar onMenuClick={() => setMobileOpen(true)} />
+        {billing.access === "grace" && <SubscriptionGraceBanner daysLeft={billing.graceDaysLeft} isAdmin={isAdmin} />}
         <main className="flex-1 overflow-y-auto p-6 bg-slate-50 dark:bg-slate-950 font-jakarta">
-          {noAccess ? <NoAccessPanel areaKey={areaKey!} /> : <Outlet />}
+          {billingLocked ? <SubscriptionLockedPanel access={billing.access} isAdmin={isAdmin} />
+            : noAccess ? <NoAccessPanel areaKey={areaKey!} /> : <Outlet />}
         </main>
       </div>
     </div>

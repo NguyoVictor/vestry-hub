@@ -174,7 +174,7 @@ function SiteNav() {
             <Link to="/auth/signin" className="hidden md:block text-[11px] px-3 py-2 text-black/50 hover:text-black transition-colors duration-200 tracking-wide">Sign In</Link>
             <Link to="/auth/signup" className="hidden md:block text-[11px] px-4 py-2 rounded-xl text-white tracking-wide transition-colors duration-200"
               style={{ background: PRIMARY }} onMouseEnter={e => (e.currentTarget.style.background = PRIMARY_HV)} onMouseLeave={e => (e.currentTarget.style.background = PRIMARY)}>
-              Get Started Free
+              Get Started
             </Link>
             <button onClick={() => setOpen(v => !v)} className="md:hidden flex flex-col justify-center items-center w-8 h-8 gap-[5px] rounded-lg hover:bg-black/[0.04] transition-colors" aria-label={open ? "Close menu" : "Open menu"}>
               <span className="block h-px bg-black/60 transition-all duration-300 origin-center" style={{ width: 18, transform: open ? "translateY(6px) rotate(45deg)" : "none" }} />
@@ -193,7 +193,7 @@ function SiteNav() {
             <div className="px-2 pb-1 mt-1 flex flex-col gap-2">
               <Link to="/auth/signin" onClick={close} className="text-center text-[11px] px-4 py-2.5 rounded-xl border border-black/10 text-black/60 hover:text-black hover:border-black/20 transition-all tracking-wide">Sign In</Link>
               <Link to="/auth/signup" onClick={close} className="text-center text-[11px] px-4 py-2.5 rounded-xl text-white tracking-wide"
-                style={{ background: PRIMARY }}>Get Started Free</Link>
+                style={{ background: PRIMARY }}>Get Started</Link>
             </div>
           </div>
         </div>
@@ -636,17 +636,17 @@ export default function Index() {
   return (
     <>
       <Helmet>
-        <title>VestryHub — Church Management for African Churches | Free to Start</title>
-        <meta name="description" content="VestryHub helps African churches manage members, accept M-Pesa offerings, track attendance, and communicate — all in one platform. Free for up to 100 members." />
+        <title>VestryHub — Church Management for African Churches</title>
+        <meta name="description" content="VestryHub helps African churches manage members, accept M-Pesa offerings, track attendance, and communicate — all in one platform." />
         <link rel="canonical" href="https://vestryhub.com/" />
-        <meta property="og:title" content="VestryHub — Church Management for African Churches | Free to Start" />
-        <meta property="og:description" content="VestryHub helps African churches manage members, accept M-Pesa offerings, track attendance, and communicate — all in one platform. Free for up to 100 members." />
+        <meta property="og:title" content="VestryHub — Church Management for African Churches" />
+        <meta property="og:description" content="VestryHub helps African churches manage members, accept M-Pesa offerings, track attendance, and communicate — all in one platform." />
         <meta property="og:url" content="https://vestryhub.com/" />
         <meta property="og:type" content="website" />
         <meta property="og:site_name" content="Vestry Hub" />
         <meta name="twitter:card" content="summary_large_image" />
         <meta name="twitter:title" content="VestryHub — Church Management for African Churches" />
-        <meta name="twitter:description" content="Manage members, accept M-Pesa offerings, track attendance and communicate — all in one platform. Free for up to 100 members." />
+        <meta name="twitter:description" content="Manage members, accept M-Pesa offerings, track attendance and communicate — all in one platform." />
         <script type="application/ld+json">
           {JSON.stringify({
             "@context": "https://schema.org",
@@ -733,7 +733,7 @@ export default function Index() {
             }}>
               <Link to="/auth/signup" className="inline-flex items-center justify-center px-6 py-3 rounded-xl text-sm text-white tracking-wide font-medium transition-all duration-200"
                 style={{ background: PRIMARY }} onMouseEnter={e => (e.currentTarget.style.background = PRIMARY_HV)} onMouseLeave={e => (e.currentTarget.style.background = PRIMARY)}>
-                Get Started Free
+                Get Started
               </Link>
               <a href="#workflow" className="inline-flex items-center justify-center px-6 py-3 rounded-xl text-sm text-black/60 tracking-wide border border-black/10 hover:border-black/20 hover:text-black hover:bg-black/[0.03] transition-all duration-200">
                 See How It Works
@@ -812,7 +812,7 @@ export default function Index() {
             </div>
             <div className="grid grid-cols-1 md:grid-cols-4 gap-3" onMouseMove={handleMouse}>
               {[
-                { n: "01", title: "Create Your Account",     desc: "Sign up in 2 minutes. No credit card required. Free for up to 100 members.", color: "hsl(261,66%,33%)", delay: 0   },
+                { n: "01", title: "Create Your Account",     desc: "Sign up in 2 minutes, choose a plan and pay by M-Pesa.", color: "hsl(261,66%,33%)", delay: 0   },
                 { n: "02", title: "Set Up Your Church",      desc: "Add your church details, invite staff, and configure your giving categories.", color: "hsl(200,70%,35%)", delay: 80  },
                 { n: "03", title: "Invite Your Congregation",desc: "Share your church access code. Members join from their phones instantly.",     color: "hsl(16,78%,40%)",  delay: 140 },
                 { n: "04", title: "Go Live",                  desc: "Start managing members, accepting Mpesa giving, and running services.",       color: "hsl(145,60%,30%)", delay: 200 },
@@ -1029,20 +1029,21 @@ export default function Index() {
             </div>
             <div className="grid grid-cols-1 md:grid-cols-3 gap-3" onMouseMove={handleMouse}>
               {[
+                // Vestry Hub quotation (27 Oct 2026): VAT inclusive; KSh 10,000 one-time onboarding and setup.
                 {
-                  name: "Starter", price: "Free", period: "", sub: "For small churches getting started",
-                  features: ["Up to 100 members","1 branch","Manual giving records","Basic member profiles","Member portal"],
-                  cta: "Get Started Free", href: "/auth/signup", highlight: false, delay: 0,
+                  name: "Normal", price: "KSh 10,500", period: "/mo", sub: "Solid records and reports",
+                  features: ["Unlimited members, staff and branches","Attendance, finance and giving records","M-Pesa giving: IntaSend or Daraja","Dashboards and reports","Roles and permissions","20 GB storage"],
+                  cta: "Get Started", href: "/auth/signup", highlight: false, delay: 0,
                 },
                 {
-                  name: "Growth", price: "KSh 1,499", period: "/mo", sub: "For growing churches",
-                  features: ["Up to 500 members","Mpesa online giving","AI tools (50 credits/mo)","Multiple branches","Pledge campaigns","Priority support"],
-                  cta: "Start Growing", href: "/auth/signup", highlight: true, delay: 80,
+                  name: "Growth", price: "KSh 13,000", period: "/mo", sub: "Also message your members",
+                  features: ["Everything in Normal","Automated email: 1,000 per month","Gmail / external email, where supported","SMS with your own credits","50 GB storage"],
+                  cta: "Get Started", href: "/auth/signup", highlight: true, delay: 80,
                 },
                 {
-                  name: "Enterprise", price: "Custom", period: "", sub: "For large congregations",
-                  features: ["Unlimited members","Unlimited AI credits","Dedicated support","White-label options","API access","Custom integrations"],
-                  cta: "Contact Us", href: "/auth/signup", highlight: false, delay: 140,
+                  name: "Pro", price: "KSh 16,500", period: "/mo", sub: "Also AI-assisted insight",
+                  features: ["Everything in Growth","Automated email: 3,000 per month","AI assistant and report drafting: 300 requests per month","100 GB storage"],
+                  cta: "Get Started", href: "/auth/signup", highlight: false, delay: 140,
                 },
               ].map((plan) => (
                 <BentoCard key={plan.name} className={`p-8 flex flex-col ${plan.highlight ? "border-black/20" : ""}`}
@@ -1089,7 +1090,7 @@ export default function Index() {
               Start managing your<br />church better.
             </h2>
             <p className="text-sm text-black/45 leading-relaxed mb-10">
-              Join hundreds of African churches already using VestryHub to serve their congregations better. Free to start. No credit card required.
+              Join hundreds of African churches already using VestryHub to serve their congregations better.
             </p>
             <Link to="/auth/signup" className="inline-flex items-center justify-center px-10 py-4 rounded-xl text-sm text-white tracking-widest font-medium transition-all duration-200"
               style={{ background: PRIMARY }}

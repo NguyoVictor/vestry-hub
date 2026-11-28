@@ -9,6 +9,7 @@ import { ArrowLeft, Calendar, User, BookOpen, LogIn, Share2 } from 'lucide-react
 import { format } from 'date-fns';
 import { toast } from 'sonner';
 import { useEffect } from 'react';
+import type { PublicSermonPreview } from '@/lib/publicSermons';
 
 export default function PublicSermonDetail() {
   const { tenantId, sermonId } = useParams<{ tenantId: string; sermonId: string }>();
@@ -33,15 +34,10 @@ export default function PublicSermonDetail() {
   const { data: sermon, isLoading } = useQuery({
     queryKey: ['public-sermon', sermonId],
     queryFn: async () => {
-      const { data, error } = await supabase
-        .from('sermons')
-        .select('*')
-        .eq('id', sermonId!)
-        .eq('tenant_id', tenantId!)
-        .eq('is_published', true)
-        .single();
+      // Public preview (20261128100000): topic + first 10 sentences of a published sermon.
+      const { data, error } = await supabase.rpc('public_sermon' as never, { p_tenant_id: tenantId!, p_sermon_id: sermonId! } as never);
       if (error) throw error;
-      return data;
+      return ((data ?? []) as unknown as PublicSermonPreview[])[0] ?? null;
     },
     enabled: !!sermonId && !!tenantId,
     staleTime: 60000,
@@ -70,19 +66,6 @@ export default function PublicSermonDetail() {
     toast.success('Link copied to clipboard');
   };
 
-  const getVideoEmbedUrl = (url: string) => {
-    if (url.includes('youtube.com') || url.includes('youtu.be')) {
-      const videoId = url.includes('youtu.be')
-        ? url.split('youtu.be/')[1]?.split('?')[0]
-        : url.split('v=')[1]?.split('&')[0];
-      return `https://www.youtube.com/embed/${videoId}`;
-    }
-    if (url.includes('vimeo.com')) {
-      const videoId = url.split('vimeo.com/')[1]?.split('?')[0];
-      return `https://player.vimeo.com/video/${videoId}`;
-    }
-    return url;
-  };
 
   if (isLoading) {
     return (
@@ -154,22 +137,8 @@ export default function PublicSermonDetail() {
           transition={{ duration: 0.4 }}
           className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 py-8"
         >
-          {/* Video Player */}
-          {sermon.video_url && (
-            <div className="mb-8 rounded-xl overflow-hidden shadow-lg">
-              <div className="relative pb-[56.25%]">
-                <iframe
-                  src={getVideoEmbedUrl(sermon.video_url)}
-                  className="absolute top-0 left-0 w-full h-full"
-                  allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
-                  allowFullScreen
-                />
-              </div>
-            </div>
-          )}
-
-          {/* Thumbnail (if no video) */}
-          {!sermon.video_url && sermon.thumbnail_url && (
+          {/* Thumbnail */}
+          {sermon.thumbnail_url && (
             <div className="mb-8 rounded-xl overflow-hidden shadow-lg">
               <img src={sermon.thumbnail_url} alt={sermon.title} className="w-full" />
             </div>
@@ -207,36 +176,13 @@ export default function PublicSermonDetail() {
             </div>
           </div>
 
-          {/* Audio Player */}
-          {sermon.audio_url && (
-            <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 p-6 mb-6">
-              <h3 className="font-semibold text-slate-900 dark:text-white mb-3 font-jakarta">Audio</h3>
-              <audio controls className="w-full">
-                <source src={sermon.audio_url} />
-                Your browser does not support the audio element.
-              </audio>
-            </div>
-          )}
-
-          {/* Description */}
-          {sermon.introduction && (
-            <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 p-6 mb-6">
-              <h3 className="font-semibold text-slate-900 dark:text-white mb-3 font-jakarta">Introduction</h3>
+          {/* Preview: the first 10 sentences. Members read / watch the full sermon in the member portal. */}
+          {sermon.excerpt && (
+            <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 p-6 mb-6" data-testid="sermon-excerpt">
               <p className="text-slate-600 dark:text-slate-400 leading-relaxed font-jakarta whitespace-pre-wrap">
-                {sermon.introduction}
+                {sermon.excerpt}
               </p>
-            </div>
-          )}
-
-          {/* Sermon Notes */}
-          {sermon.manuscript && (
-            <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 p-6 mb-6">
-              <h3 className="font-semibold text-slate-900 dark:text-white mb-3 font-jakarta">Sermon Notes</h3>
-              <div className="prose prose-slate dark:prose-invert max-w-none font-jakarta">
-                <pre className="whitespace-pre-wrap font-sans text-sm leading-relaxed text-slate-600 dark:text-slate-400">
-                  {sermon.manuscript}
-                </pre>
-              </div>
+              <p className="mt-4 text-sm font-medium text-slate-500">Members can read and watch the full sermon in the member portal.</p>
             </div>
           )}
 
