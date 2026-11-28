@@ -620,6 +620,20 @@ Not yet tested end to end: a real Daraja STK payment (needs a Daraja app — san
 
 **Not yet tested:** a live subscription payment. No product costs less than KSh 100, and top-ups need an active plan.
 
+## §24 Pro plan objectives; O1 monthly allowances (28 Nov 2026)
+
+Plan of the remaining Pro work: `docs/recovery/PRO_PLAN_OBJECTIVES.md` (O1 allowances, O2 email, O3 Gmail (deferred, "where supported"), O4 SMS, O5 AI assistant, O6 storage cap, O7 plan-change timing).
+
+**O1 PASS on staging** (`92e779e`, migration `20261128120000_plan_allowances`, applied):
+- **Billing bypass removed.** Production schedules `reset-monthly-credits` (migration `20260831174526`) on the 1st. It reset usage and also moved every active paid period forward a month **without a payment**. The migration unschedules it and `reset-email-quota`; both functions are removed from the repo. Pre-flight check 61 shows whether it is scheduled on the target.
+- `private.reset_due_usage()` runs hourly in pg_cron (`reset-plan-usage`). It zeroes usage on each church's billing boundary (the 1st for churches created before billing) and never touches `current_period_end`. Unused allowance does not carry over; what is left of a top-up does.
+- `reserve_ai_request` / `release_ai_request` now exist (the AI functions already called them): service role only, Pro plan only, 10 a minute per person, refused when awaiting payment or lapsed. The old `reserve_ai_credit` helpers are dropped.
+- `reserve_communication_credits` refuses churches awaiting payment or lapsed.
+- Top-ups are offered (UI) and accepted (`initiate-subscription-stk`, redeployed) only for allowances the plan includes.
+- Admins see a warning bar at 80% and when an allowance is used up, with the reset date and a top-up link.
+
+Tests: rolled-back staging transaction 21/21; P1 178/178; P2 57/57; typecheck 408 (baseline); build OK. Preview `vestry-2xhbucmj9` canary 2/2 (Pro admin with 2,500 of 3,000 emails warned and offered AI and email top-ups; staff not warned). Pre-flight on staging 345/345, no drift. Test data removed (0 subscriptions, 0 attempts, 0 AI usage rows).
+
 ## Security observations queued for later phases
 - `public.tenants` stores provider credentials (`daraja_consumer_secret`, `at_api_key`, `whatsapp_access_token`, …) in ordinary columns → Phase 5 RLS/column-privilege review.
 
