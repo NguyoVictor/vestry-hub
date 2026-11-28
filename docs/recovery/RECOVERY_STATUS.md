@@ -637,6 +637,25 @@ Tests: rolled-back staging transaction 21/21; P1 178/178; P2 57/57; typecheck 40
 **O6 PASS on staging** (migration `20261128130000_storage_quota_enforcement`, applied): a RESTRICTIVE insert rule on `storage.objects` refuses new files under a paid church's folder once its files reach the plan limit (20 / 50 / 100 GB plus storage top-ups). Churches created before billing are not limited. The rule can't see the size of the file being uploaded, so one upload may go slightly over and the next is refused. Rolled-back transaction 7/7, run as Church A's admin through the real storage rules. Canary (direct Storage API upload with the admin's own session): **before** the rule it was accepted (HTTP 200, so the app's own size check could be bypassed); **after** it is refused (HTTP 400, "row-level security policy"). Test file removed through the Storage API; staging back to 20 objects, 0 subscription rows.
 - Found, not fixed (deferred media area): `sermon-audio`, `sermon-documents`, `sermon-thumbnails`, `church-audio`, `church-video`, `sermon-archives` and `quiz-covers` let any signed-in user upload anywhere in the bucket (no church-folder check). Fix before `VITE_FEATURE_MEDIA` is turned on.
 
+**O2 PASS on staging** (migration `20261128140000_direct_message_allowance`, applied; `send-member-welcome`, `send-booking-confirmation`, `send-bible-reminder` deployed on staging):
+- Correction to the first map: email automations were already counted (they send through `send-communication`, i.e. the counted queue).
+- **Security fix:** three functions sent email or SMS **without any sign-in**:
+  - `send-booking-confirmation` sent any text to any address or number from Vestry's sender (an open relay);
+  - `send-bible-reminder` emailed any address;
+  - `send-member-welcome` looked up a member of any church and, with no provider configured, returned that member's name and email.
+- What they do now:
+  - the caller must be active staff of the church;
+  - recipients come from the church's own records (the booking, or a member of that church);
+  - each email counts against the monthly allowance through `consume_message_credits`, and is given back if the provider refuses it;
+  - text is escaped, and mail goes out from the same sender as bulk email (`support@vestryhub.com`).
+- The Bible reminder's send action is removed: the app never used it, and no scheduler sends reminders.
+- Allowances by plan:
+  - Normal and churches with no subscription row: no counted email (same as bulk email today).
+  - Growth and Pro: counted.
+  - SMS through these functions is refused until the church has SMS credits (O4); Vestry doesn't pay for it.
+- Tests: rolled-back transaction 8/8; canary against the deployed functions 3/3 (no sign-in → 401 ×3; Church B admin on Church A → 403; Church A admin: other church's member → 404, unknown booking → 404, relay → 410). P2 61/61, typecheck 408, build OK. Pre-flight 347/35.
+- **Gate B:** if these three functions are deployed on Production, redeploy them from this branch (or delete them) before go-live. Live email sending still needs `RESEND_API_KEY` as a function secret and `VITE_FEATURE_APP_EMAIL=true`.
+
 ## Security observations queued for later phases
 - `public.tenants` stores provider credentials (`daraja_consumer_secret`, `at_api_key`, `whatsapp_access_token`, …) in ordinary columns → Phase 5 RLS/column-privilege review.
 

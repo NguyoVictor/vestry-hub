@@ -54,3 +54,34 @@ test("storage limit is enforced by a RESTRICTIVE rule for paid churches only", (
   assert.match(quota, /set search_path = ''/);
   assert.doesNotMatch(quota, /create trigger/i, "no trigger on storage.objects");
 });
+
+// O2 direct messages (20261128140000): church-to-person emails are signed-in,
+// tenant-checked and counted; no unauthenticated relay on Vestry's sender.
+test("member welcome / booking confirmation: staff of the church only, counted, recipient from records", () => {
+  for (const fn of ["send-member-welcome", "send-booking-confirmation"]) {
+    const src = fs.readFileSync(`supabase/functions/${fn}/index.ts`, "utf8");
+    assert.match(src, /authorizeTenantActor\(req, db, tenantId\)/, `${fn} must check the caller`);
+    assert.match(src, /consumeMessageCredit\(db, tenantId, "email"\)/, `${fn} must count emails`);
+    assert.match(src, /refundMessageCredit/, `${fn} must refund on provider failure`);
+    assert.match(src, /escapeHtml/, `${fn} must escape text`);
+    assert.ok(src.indexOf("consumeMessageCredit") < src.indexOf("api.resend.com"), `${fn}: count before sending`);
+  }
+  const booking = fs.readFileSync("supabase/functions/send-booking-confirmation/index.ts", "utf8");
+  assert.doesNotMatch(booking, /payload\?*\.to\b|const \{[^}]*\bto\b/, "recipient must come from the booking, not the request");
+  const welcome = fs.readFileSync("supabase/functions/send-member-welcome/index.ts", "utf8");
+  assert.match(welcome, /\.eq\("id", memberId\)\.eq\("tenant_id", tenantId\)/);
+});
+
+test("Bible reminder no longer emails arbitrary addresses", () => {
+  const src = fs.readFileSync("supabase/functions/send-bible-reminder/index.ts", "utf8");
+  assert.doesNotMatch(src, /api\.resend\.com/);
+  assert.match(src, /getAuthenticatedTenantActor/);
+});
+
+test("message credits are service-role only", () => {
+  const f = fs.readdirSync("supabase/migrations").find((x) => x.includes("direct_message_allowance"));
+  const s = fs.readFileSync(path.join("supabase/migrations", f), "utf8");
+  assert.match(s, /revoke all on function public\.consume_message_credits\(text, text, integer\) from public, anon, authenticated/);
+  assert.match(s, /grant execute on function public\.consume_message_credits\(text, text, integer\) to service_role/);
+  assert.match(s, /email_not_in_plan/);
+});

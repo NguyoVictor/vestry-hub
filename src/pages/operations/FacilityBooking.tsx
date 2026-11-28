@@ -1032,7 +1032,7 @@ function AcceptRejectModal({
           body: message.replace(/\n/g, "<br>"),
         },
       });
-      if (error) toast.error("Status updated, but email failed to send.");
+      if (error) toast.error(`Status updated, but the email was not sent. ${/non-2xx/.test(error.message) ? "" : error.message}`.trim());
       else toast.success(`Booking ${mode === "accept" ? "accepted" : "rejected"} and email sent.`);
       onClose();
     } catch { toast.error("Failed to update booking."); }
@@ -1292,7 +1292,7 @@ function NewBookingDrawer({
         body: body.replace(/\n/g, "<br>"),
       },
     });
-    if (error) toast.error("Booking saved, but failed to send confirmation.");
+    if (error) toast.error(`Booking saved, but the confirmation was not sent. ${/non-2xx/.test(error.message) ? "" : error.message}`.trim());
     else toast.success("Booking saved and email confirmation sent.");
     onClose();
   };
