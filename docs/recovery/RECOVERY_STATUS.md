@@ -634,6 +634,9 @@ Plan of the remaining Pro work: `docs/recovery/PRO_PLAN_OBJECTIVES.md` (O1 allow
 
 Tests: rolled-back staging transaction 21/21; P1 178/178; P2 57/57; typecheck 408 (baseline); build OK. Preview `vestry-2xhbucmj9` canary 2/2 (Pro admin with 2,500 of 3,000 emails warned and offered AI and email top-ups; staff not warned). Pre-flight on staging 345/345, no drift. Test data removed (0 subscriptions, 0 attempts, 0 AI usage rows).
 
+**O6 PASS on staging** (migration `20261128130000_storage_quota_enforcement`, applied): a RESTRICTIVE insert rule on `storage.objects` refuses new files under a paid church's folder once its files reach the plan limit (20 / 50 / 100 GB plus storage top-ups). Churches created before billing are not limited. The rule can't see the size of the file being uploaded, so one upload may go slightly over and the next is refused. Rolled-back transaction 7/7, run as Church A's admin through the real storage rules. Canary (direct Storage API upload with the admin's own session): **before** the rule it was accepted (HTTP 200, so the app's own size check could be bypassed); **after** it is refused (HTTP 400, "row-level security policy"). Test file removed through the Storage API; staging back to 20 objects, 0 subscription rows.
+- Found, not fixed (deferred media area): `sermon-audio`, `sermon-documents`, `sermon-thumbnails`, `church-audio`, `church-video`, `sermon-archives` and `quiz-covers` let any signed-in user upload anywhere in the bucket (no church-folder check). Fix before `VITE_FEATURE_MEDIA` is turned on.
+
 ## Security observations queued for later phases
 - `public.tenants` stores provider credentials (`daraja_consumer_secret`, `at_api_key`, `whatsapp_access_token`, …) in ordinary columns → Phase 5 RLS/column-privilege review.
 

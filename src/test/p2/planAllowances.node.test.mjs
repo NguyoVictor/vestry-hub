@@ -41,3 +41,16 @@ test("top-ups only extend an allowance the plan includes", () => {
   assert.match(init, /ai_addons/);
   assert.match(init, /not part of your plan/);
 });
+
+// O6 storage limit (20261128130000).
+const quotaFile = fs.readdirSync("supabase/migrations").find((f) => f.includes("storage_quota_enforcement"));
+const quota = quotaFile ? fs.readFileSync(path.join("supabase/migrations", quotaFile), "utf8") : "";
+
+test("storage limit is enforced by a RESTRICTIVE rule for paid churches only", () => {
+  assert.ok(quota, "storage_quota_enforcement migration missing");
+  assert.match(quota, /create policy storage_plan_quota_insert on storage\.objects\s+as restrictive\s+for insert\s+to anon, authenticated/);
+  assert.match(quota, /v_activated is null/, "churches created before billing must stay unrestricted");
+  assert.match(quota, /storage_addons_gb/);
+  assert.match(quota, /set search_path = ''/);
+  assert.doesNotMatch(quota, /create trigger/i, "no trigger on storage.objects");
+});
