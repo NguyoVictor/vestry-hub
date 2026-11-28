@@ -13439,7 +13439,7 @@ export type Database = {
       }
       refresh_all_storage_usage: { Args: never; Returns: Json }
       refresh_storage_usage: { Args: { p_tenant_id: string }; Returns: Json }
-      release_ai_credit: { Args: { p_tenant_id: string }; Returns: undefined }
+      release_ai_request: { Args: { p_request_id: number }; Returns: undefined }
       release_communication_job: {
         Args: { p_job_id: string; p_reason?: string }
         Returns: Json
@@ -13448,7 +13448,10 @@ export type Database = {
         Args: { p_email: string; p_user_agent?: string }
         Returns: undefined
       }
-      reserve_ai_credit: { Args: { p_tenant_id: string }; Returns: boolean }
+      reserve_ai_request: {
+        Args: { p_actor_id: string; p_function_name: string; p_tenant_id: string }
+        Returns: number
+      }
       reserve_communication_credits: {
         Args: {
           p_channel: string

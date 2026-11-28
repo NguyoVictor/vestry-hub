@@ -14,7 +14,7 @@ import { toast } from "sonner";
 import { TABLES, COLS } from "@/lib/schema";
 import { permissionKeyForPath, usePermissions } from "@/hooks/usePermissions";
 import { NoAccessPanel } from "@/components/shared/NoAccessPanel";
-import { SubscriptionGraceBanner, SubscriptionLockedPanel } from "@/components/billing/SubscriptionGate";
+import { AllowanceWarningBanner, SubscriptionGraceBanner, SubscriptionLockedPanel } from "@/components/billing/SubscriptionGate";
 import { useBillingAccess } from "@/hooks/useBillingAccess";
 import { isBillingPath } from "@/lib/billingAccess";
 
@@ -323,6 +323,7 @@ export const AppLayout = () => {
         )}
         <TopNavbar onMenuClick={() => setMobileOpen(true)} />
         {billing.access === "grace" && <SubscriptionGraceBanner daysLeft={billing.graceDaysLeft} isAdmin={isAdmin} />}
+        {!billing.locked && <AllowanceWarningBanner items={billing.allowanceWarnings} resetsAt={billing.usageResetsAt} isAdmin={isAdmin} />}
         <main className="flex-1 overflow-y-auto p-6 bg-slate-50 dark:bg-slate-950 font-jakarta">
           {billingLocked ? <SubscriptionLockedPanel access={billing.access} isAdmin={isAdmin} />
             : noAccess ? <NoAccessPanel areaKey={areaKey!} /> : <Outlet />}

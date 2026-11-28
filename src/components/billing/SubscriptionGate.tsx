@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 import { CreditCard, Lock, AlertTriangle } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import type { BillingAccess } from "@/lib/billingAccess";
+import type { Allowance } from "@/lib/allowances";
 
 export function SubscriptionLockedPanel({ access, isAdmin }: { access: BillingAccess; isAdmin: boolean }) {
   const awaiting = access === "pending_payment";
@@ -22,6 +23,22 @@ export function SubscriptionLockedPanel({ access, isAdmin }: { access: BillingAc
       ) : (
         <p className="mt-6 text-sm font-medium text-slate-700 dark:text-slate-200">Please ask your church administrator to {awaiting ? "activate" : "renew"} the subscription.</p>
       )}
+    </div>
+  );
+}
+
+export function AllowanceWarningBanner({ items, resetsAt, isAdmin }: { items: Allowance[]; resetsAt?: string | null; isAdmin: boolean }) {
+  if (!isAdmin || items.length === 0) return null;
+  const out = items.some((a) => a.level === "out");
+  const when = resetsAt ? new Date(resetsAt).toLocaleDateString(undefined, { day: "numeric", month: "short" }) : null;
+  return (
+    <div className={`flex flex-wrap items-center justify-between gap-2 px-4 py-2 text-sm ${out ? "bg-red-100 text-red-900 dark:bg-red-900/40 dark:text-red-100" : "bg-amber-100 text-amber-900 dark:bg-amber-900/40 dark:text-amber-100"}`} data-testid="allowance-warning">
+      <span className="flex items-center gap-2">
+        <AlertTriangle className="h-4 w-4" />
+        {items.map((a) => `${a.label}: ${a.used.toLocaleString()} of ${a.limit.toLocaleString()} used${a.level === "out" ? " (used up)" : ""}`).join(" · ")}
+        {when ? ` · resets ${when}` : ""}
+      </span>
+      <Button asChild size="sm" variant="outline" className="h-7"><Link to="/settings/billing">Buy a top-up</Link></Button>
     </div>
   );
 }

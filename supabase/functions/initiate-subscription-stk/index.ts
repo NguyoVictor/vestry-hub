@@ -87,15 +87,20 @@ Deno.serve(async (req) => {
   if (!phone) return reply({ error: "Enter a valid Kenyan M-Pesa number, e.g. 0712 345 678." }, 400);
 
   const { data: product } = await db.from("subscription_catalog")
-    .select("product_code, product_type, plan_key, name, amount_kes, sort_order")
+    .select("product_code, product_type, plan_key, addon_key, name, amount_kes, sort_order")
     .eq("product_code", productCode).eq("active", true).maybeSingle();
   if (!product || Number(product.amount_kes) <= 0) return reply({ error: "Unknown subscription product." }, 400);
 
   const { data: sub } = await db.from("tenant_subscriptions")
-    .select("plan, status, activated_at, setup_fee_paid_at, current_period_end")
+    .select("plan, status, activated_at, setup_fee_paid_at, current_period_end, email_credits, ai_credits")
     .eq("tenant_id", tenantId).maybeSingle();
   const awaiting = sub?.status === "pending_payment";
   if (awaiting && product.product_type !== "plan") return reply({ error: "Choose a plan to activate your church first." }, 409);
+  // Top-ups only extend an allowance the plan includes (AI is Pro only; email Growth and Pro).
+  if (product.product_type === "addon") {
+    const included = product.addon_key === "ai_addons" ? Number(sub?.ai_credits ?? 0) : product.addon_key === "email_addons" ? Number(sub?.email_credits ?? 0) : 0;
+    if (!(included > 0)) return reply({ error: "This top-up is not part of your plan. Upgrade your plan first." }, 409);
+  }
 
   // A running paid plan can be downgraded only from the next billing date.
   if (product.product_type === "plan" && sub && !awaiting && sub.activated_at && sub.current_period_end && new Date(sub.current_period_end) > new Date()) {

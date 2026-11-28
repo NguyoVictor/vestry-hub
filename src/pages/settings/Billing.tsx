@@ -212,9 +212,9 @@ export default function Billing() {
       {isAdmin && paidPlan && (
         <div>
           <h3 className="mb-1 text-lg font-semibold text-slate-900 dark:text-white">Top-ups</h3>
-          <p className="mb-3 text-sm text-slate-500">For when you reach this month's allowance. Unused top-ups do not carry over.</p>
+          <p className="mb-3 text-sm text-slate-500">For when you reach this month's allowance. A top-up is used after the monthly allowance, and what is left of it carries over; unused monthly allowance does not.</p>
           <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-            {ADD_ONS.map((a) => (
+            {ADD_ONS.filter((a) => Number((sub as Record<string, unknown> | null | undefined)?.[a.key === 'ai_addons' ? 'ai_credits' : 'email_credits'] ?? 0) > 0).map((a) => (
               <Card key={a.key}><CardContent className="flex items-center justify-between gap-3 p-4">
                 <div><p className="font-medium text-slate-900 dark:text-white">{a.icon} {a.label}</p><p className="text-sm text-slate-500">{a.unit}: {kes(price(a.productCode, a.price))}</p></div>
                 <Button variant="outline" onClick={() => open({ productCode: a.productCode, title: `${a.label} (${a.unit})`, price: price(a.productCode, a.price), kind: 'addon' })}>Buy</Button>
