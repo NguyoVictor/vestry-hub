@@ -12,9 +12,11 @@ export function initSentry() {
       dsn,
       integrations: [
         Sentry.browserTracingIntegration(),
-        Sentry.replayIntegration({ maskAllText: false, blockAllMedia: false }),
+        // Church data is personal (names, phones, giving): replays never record text or media.
+        Sentry.replayIntegration({ maskAllText: true, maskAllInputs: true, blockAllMedia: true }),
       ],
-      tracesSampleRate: 1.0,
+      sendDefaultPii: false,
+      tracesSampleRate: 0.2, // stays inside the free quota
       replaysSessionSampleRate: 0.1,
       replaysOnErrorSampleRate: 1.0,
     });
