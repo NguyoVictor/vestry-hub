@@ -11,6 +11,7 @@ const AREA_LABELS: Record<string, string> = {
   attendance: "Attendance",
   groups_ministries: "Groups & Ministries",
   church_settings: "Church Settings",
+  media_management: "Media",
 };
 
 /** Shown instead of a page when the person's roles give "no access" to its area (T16). */

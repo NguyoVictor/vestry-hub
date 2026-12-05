@@ -5,6 +5,7 @@ const AREA_LABELS: Record<string, string> = {
   event_management: 'Event Management', communication_tools: 'Communication Tools',
   reports_analytics: 'Reports & Analytics', attendance: 'Attendance',
   groups_ministries: 'Groups & Ministries', church_settings: 'Church Settings',
+  media_management: 'Media',
 };
 
 interface ReadOnlyBannerProps {

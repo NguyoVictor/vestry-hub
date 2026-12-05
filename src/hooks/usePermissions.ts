@@ -10,7 +10,7 @@ export type PermissionLevel = 'default' | 'read_only' | 'full_access' | 'none';
 
 export const PERMISSION_KEYS = [
   'member_management', 'financial_records', 'event_management', 'communication_tools',
-  'reports_analytics', 'attendance', 'groups_ministries', 'church_settings',
+  'reports_analytics', 'attendance', 'groups_ministries', 'church_settings', 'media_management',
 ] as const;
 
 export const PERMISSION_PATHS: Record<string, string[]> = {
@@ -22,6 +22,7 @@ export const PERMISSION_PATHS: Record<string, string[]> = {
   attendance:          ['/settings/attendance'],
   groups_ministries:   ['/groups', '/house-fellowships'],
   church_settings:     ['/settings', '/branches'],
+  media_management:    ['/sermons', '/sermon-preparation', '/song-library', '/church-media', '/graphics-studio'],
 };
 
 // Personal pages that stay reachable even with no access to Church Settings.

@@ -32,3 +32,27 @@ test("public survey files go under an open survey of that church", () => {
   const page = fs.readFileSync("src/pages/public/SurveyTake.tsx", "utf8");
   assert.match(page, /uploadFolder=\{`\$\{survey\.tenant_id\}\/\$\{surveyId\}`\}/);
 });
+
+// Separate Media permission (20261205100000).
+const permFile = fs.readdirSync("supabase/migrations").find((f) => f.includes("media_permission_and_tables"));
+const perm = permFile ? fs.readFileSync(path.join("supabase/migrations", permFile), "utf8") : "";
+
+test("Media is a permission area in the database and on every permission screen", () => {
+  assert.ok(perm, "media_permission_and_tables migration missing");
+  assert.equal((perm.match(/'church_settings','media_management'/g) || []).length, 2, "role check + my_permission_levels");
+  for (const f of ["src/hooks/usePermissions.ts", "src/lib/rolePermissions.ts", "src/pages/settings/Users.tsx",
+    "src/components/shared/ReadOnlyBanner.tsx", "src/components/shared/NoAccessPanel.tsx"]) {
+    assert.match(fs.readFileSync(f, "utf8"), /media_management/, f);
+  }
+});
+
+test("existing roles keep their access: Media copies Communication tools", () => {
+  assert.match(perm, /jsonb_build_object\('media_management', permissions -> 'communication_tools'\)/);
+  assert.match(perm, /select f\.user_id, f\.tenant_id, 'media_management', f\.level/);
+});
+
+test("media tables: no 'anyone in the church' rule; members only see published sermons", () => {
+  assert.match(perm, /execute format\('drop policy %I on public\.%I'/);
+  assert.doesNotMatch(perm.slice(perm.indexOf("Drop every existing rule")), /get_my_tenant_id/);
+  assert.match(perm, /sermons_member_read[\s\S]{0,120}using \(is_published and private\.member_has_tenant/);
+});

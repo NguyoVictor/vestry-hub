@@ -804,6 +804,7 @@ const PERM_CATEGORIES = [
   { key: "attendance",          label: "Attendance",          desc: "Controls attendance recording and attendance settings." },
   { key: "groups_ministries",   label: "Groups & Ministries", desc: "Controls groups and house fellowships independently. Note: Member Management also restricts these pages." },
   { key: "church_settings",     label: "Church Settings",     desc: "Controls staff management and all church configuration settings." },
+  { key: "media_management",    label: "Media",               desc: "Controls sermons, sermon preparation and archives, the song library and set lists, and church media and albums." },
 ] as const;
 
 const PERM_LEVEL_STYLES: Record<PermLevel, string> = {
