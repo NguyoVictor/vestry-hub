@@ -12,6 +12,8 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { Switch } from '@/components/ui/switch';
 import { Badge } from '@/components/ui/badge';
 import { Checkbox } from '@/components/ui/checkbox';
+import { usePermissions } from '@/hooks/usePermissions';
+import { ReadOnlyBanner } from '@/components/shared/ReadOnlyBanner';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger, DropdownMenuSeparator } from '@/components/ui/dropdown-menu';
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from '@/components/ui/alert-dialog';
 import { motion, AnimatePresence } from 'framer-motion';
@@ -22,6 +24,7 @@ import {
 } from 'lucide-react';
 import { format } from 'date-fns';
 import { toast } from 'sonner';
+import { toUserFacingError } from '@/lib/userFacingError';
 import { QRCodeSVG } from 'qrcode.react';
 import { cn } from '@/lib/utils';
 import SermonDrawer from '@/components/sermons/SermonDrawer';
@@ -30,6 +33,8 @@ import { buildTenantUrl } from '@/lib/tenantHost';
 export default function SermonsRevamped() {
   const church = useChurch();
   const queryClient = useQueryClient();
+  const { isReadOnly } = usePermissions();
+  const readOnly = isReadOnly('media_management');
   const qrRef = useRef<SVGSVGElement>(null);
 
   const [search, setSearch] = useState('');
@@ -107,6 +112,7 @@ export default function SermonsRevamped() {
       toast.success('Sermon deleted');
       setDeleteId(null);
     },
+    onError: (err: unknown) => toast.error(toUserFacingError(err, 'Could not save the change')),
   });
 
   // Toggle featured
@@ -129,12 +135,14 @@ export default function SermonsRevamped() {
       queryClient.invalidateQueries({ queryKey: ['sermons-admin'] });
       toast.success('Featured sermon updated');
     },
+    onError: (err: unknown) => toast.error(toUserFacingError(err, 'Could not save the change')),
   });
 
   // Duplicate sermon
   const duplicateSermon = useMutation({
     mutationFn: async (sermon: any) => {
-      const { id, created_at, updated_at, view_count, ...rest } = sermon;
+      // `reactions` is added by the list query; it is not a sermons column.
+      const { id, created_at, updated_at, view_count, reactions, ...rest } = sermon;
       const { error } = await supabase.from('sermons').insert({
         ...rest,
         title: `${sermon.title} (Copy)`,
@@ -147,6 +155,7 @@ export default function SermonsRevamped() {
       queryClient.invalidateQueries({ queryKey: ['sermons-admin'] });
       toast.success('Sermon duplicated');
     },
+    onError: (err: unknown) => toast.error(toUserFacingError(err, 'Could not save the change')),
   });
 
   // Bulk publish
@@ -163,6 +172,7 @@ export default function SermonsRevamped() {
       toast.success(`${selectedSermons.length} sermons published`);
       setSelectedSermons([]);
     },
+    onError: (err: unknown) => toast.error(toUserFacingError(err, 'Could not save the change')),
   });
 
   // Bulk delete
@@ -179,6 +189,7 @@ export default function SermonsRevamped() {
       toast.success(`${selectedSermons.length} sermons deleted`);
       setSelectedSermons([]);
     },
+    onError: (err: unknown) => toast.error(toUserFacingError(err, 'Could not save the change')),
   });
 
   const downloadQR = () => {
@@ -227,11 +238,14 @@ export default function SermonsRevamped() {
           <Button variant="outline" size="sm" onClick={() => setShareOpen(true)}>
             <Share2 className="h-4 w-4 mr-2" />Share Link
           </Button>
-          <Button onClick={openCreate} className="bg-orange-500 hover:bg-orange-600 text-white">
-            <Plus className="h-4 w-4 mr-2" />Add Sermon
-          </Button>
+          {!readOnly && (
+            <Button onClick={openCreate} className="bg-orange-500 hover:bg-orange-600 text-white">
+              <Plus className="h-4 w-4 mr-2" />Add Sermon
+            </Button>
+          )}
         </div>
       </div>
+      {readOnly && <div className="mb-4"><ReadOnlyBanner permission="media_management" /></div>}
 
       {/* Bulk Actions */}
       <AnimatePresence>
@@ -322,9 +336,11 @@ export default function SermonsRevamped() {
         <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 p-16 text-center">
           <BookOpen className="h-12 w-12 text-slate-300 mx-auto mb-3" />
           <p className="text-slate-500 font-jakarta mb-4">No sermons found</p>
-          <Button onClick={openCreate} className="bg-orange-500 hover:bg-orange-600 text-white">
-            <Plus className="h-4 w-4 mr-2" />Add First Sermon
-          </Button>
+          {!readOnly && (
+            <Button onClick={openCreate} className="bg-orange-500 hover:bg-orange-600 text-white">
+              <Plus className="h-4 w-4 mr-2" />Add First Sermon
+            </Button>
+          )}
         </div>
       ) : (
         <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 overflow-hidden">
@@ -496,6 +512,7 @@ export default function SermonsRevamped() {
                           <DropdownMenuItem onClick={() => window.open(`/sermons/${church.tenantId}/${sermon.id}`, '_blank')}>
                             <Eye className="h-4 w-4 mr-2" />View Public Page
                           </DropdownMenuItem>
+                          {!readOnly && (<>
                           <DropdownMenuItem onClick={() => openEdit(sermon)}>
                             <Pencil className="h-4 w-4 mr-2" />Edit
                           </DropdownMenuItem>
@@ -513,6 +530,7 @@ export default function SermonsRevamped() {
                           >
                             <Trash2 className="h-4 w-4 mr-2" />Delete
                           </DropdownMenuItem>
+                          </>)}
                         </DropdownMenuContent>
                       </DropdownMenu>
                     </td>

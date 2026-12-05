@@ -4,7 +4,10 @@ import { Helmet } from "react-helmet-async";
 import { PageHeader } from "@/components/layout/PageHeader";
 import { BlurFadeIn } from "@/components/ui/BlurFadeIn";
 import { StorageBar } from "@/components/media/StorageBar";
-import { StorageUpgradeModal } from "@/components/media/StorageUpgradeModal";
+import { AlbumsPanel, useAlbums, type Album } from "@/components/media/AlbumsPanel";
+import { ReadOnlyBanner } from "@/components/shared/ReadOnlyBanner";
+import { usePermissions } from "@/hooks/usePermissions";
+import { useNavigate } from "react-router-dom";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -25,7 +28,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { TABLES } from "@/lib/schema";
-import type { StorageStats, StoragePlan } from "@/types/media";
+import type { StorageStats } from "@/types/media";
 import { useMediaNotifications } from "@/hooks/useMediaNotifications";
 import { toUserFacingError } from "@/lib/userFacingError";
 import { refreshStorageUsage } from "@/lib/storageUsage";
@@ -43,8 +46,9 @@ interface UploadDialogProps {
   tenantId: string; userId: string | null; onSuccess: () => void;
   categories: Array<{ id: string; name: string; color: string }>;
   storageStats: StorageStats | null | undefined;
+  albums: Album[];
 }
-function UploadDialog({ open, onOpenChange, mediaType, tenantId, userId, onSuccess, categories, storageStats }: UploadDialogProps) {
+function UploadDialog({ open, onOpenChange, mediaType, tenantId, userId, onSuccess, categories, storageStats, albums }: UploadDialogProps) {
   const { limits, usage } = useSubscription();
   const fileRef = useRef<HTMLInputElement>(null);
   const [file, setFile] = useState<File | null>(null);
@@ -55,11 +59,12 @@ function UploadDialog({ open, onOpenChange, mediaType, tenantId, userId, onSucce
   const [category, setCategory] = useState("");
   const [visibility, setVisibility] = useState<"members" | "featured" | "admin">("members");
   const [downloadEnabled, setDownloadEnabled] = useState(true);
+  const [albumId, setAlbumId] = useState("none");
   const [uploading, setUploading] = useState(false);
   const [uploadProgress, setUploadProgress] = useState(0);
   const [isDragOver, setIsDragOver] = useState(false);
   useEffect(() => { if (categories.length > 0 && !category) setCategory(categories[0].name); }, [categories, category]);
-  const reset = () => { setFile(null); setFiles([]); setPreview(null); setTitle(""); setDescription(""); setCategory(categories[0]?.name ?? "General"); setVisibility("members"); setDownloadEnabled(true); setUploadProgress(0); setIsDragOver(false); };
+  const reset = () => { setFile(null); setFiles([]); setPreview(null); setTitle(""); setDescription(""); setCategory(categories[0]?.name ?? "General"); setVisibility("members"); setDownloadEnabled(true); setAlbumId("none"); setUploadProgress(0); setIsDragOver(false); };
   const handleClose = () => { reset(); onOpenChange(false); };
 
   const applyFile = (f: File) => { setFile(f); if (mediaType === "image") setPreview(URL.createObjectURL(f)); };
@@ -102,6 +107,7 @@ function UploadDialog({ open, onOpenChange, mediaType, tenantId, userId, onSucce
           visibility, download_enabled: downloadEnabled,
           file_url: publicUrl, file_name: f.name, file_size: f.size,
           mime_type: f.type, storage_path: path, uploaded_by: userId,
+          album_id: mediaType === "image" && albumId !== "none" ? albumId : null,
         });
         if (dbErr) throw dbErr;
       }
@@ -181,6 +187,18 @@ function UploadDialog({ open, onOpenChange, mediaType, tenantId, userId, onSucce
               </SelectContent>
             </Select>
           </div>
+          {mediaType === "image" && albums.length > 0 && (
+            <div>
+              <Label>Album (optional)</Label>
+              <Select value={albumId} onValueChange={setAlbumId}>
+                <SelectTrigger className="mt-1.5" aria-label="Album"><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="none">No album</SelectItem>
+                  {albums.map(a => <SelectItem key={a.id} value={a.id}>{a.name}</SelectItem>)}
+                </SelectContent>
+              </Select>
+            </div>
+          )}
           {/* Visibility */}
           <div>
             <Label>Visibility</Label>
@@ -213,16 +231,18 @@ function UploadDialog({ open, onOpenChange, mediaType, tenantId, userId, onSucce
   );
 }
 
-interface EditDialogProps { item: any; onClose: () => void; onSuccess: () => void; categories: Array<{ id: string; name: string; color: string }>; }
-function EditDialog({ item, onClose, onSuccess, categories }: EditDialogProps) {
+interface EditDialogProps { item: any; onClose: () => void; onSuccess: () => void; categories: Array<{ id: string; name: string; color: string }>; albums: Album[]; }
+function EditDialog({ item, onClose, onSuccess, categories, albums }: EditDialogProps) {
   const [title, setTitle] = useState(item.title || "");
   const [description, setDescription] = useState(item.description || "");
   const [category, setCategory] = useState(item.category || "General");
+  const [visibility, setVisibility] = useState<string>(item.visibility || "members");
+  const [albumId, setAlbumId] = useState<string>(item.album_id || "none");
   const [saving, setSaving] = useState(false);
   const handleSave = async () => {
     setSaving(true);
     try {
-      const { error } = await supabase.from(TABLES.CHURCH_MEDIA_ITEMS).update({ title: title || null, description: description || null, category, updated_at: new Date().toISOString() }).eq("id", item.id);
+      const { error } = await supabase.from(TABLES.CHURCH_MEDIA_ITEMS).update({ title: title || null, description: description || null, category, visibility, album_id: item.media_type === "image" && albumId !== "none" ? albumId : null, updated_at: new Date().toISOString() } as never).eq("id", item.id);
       if (error) throw error;
       toast.success("Updated successfully"); onSuccess(); onClose();
     } catch (err: any) { toast.error(toUserFacingError(err, "Update failed")); } finally { setSaving(false); }
@@ -247,6 +267,29 @@ function EditDialog({ item, onClose, onSuccess, categories }: EditDialogProps) {
                 ))}
               </SelectContent>
             </Select>
+          </div>
+          {item.media_type === "image" && albums.length > 0 && (
+            <div>
+              <Label>Album</Label>
+              <Select value={albumId} onValueChange={setAlbumId}>
+                <SelectTrigger className="mt-1.5" aria-label="Album"><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="none">No album</SelectItem>
+                  {albums.map(a => <SelectItem key={a.id} value={a.id}>{a.name}</SelectItem>)}
+                </SelectContent>
+              </Select>
+            </div>
+          )}
+          <div>
+            <Label>Visibility</Label>
+            <div className="flex gap-2 mt-1.5">
+              {(["members", "featured", "admin"] as const).map(v => (
+                <button key={v} type="button" onClick={() => setVisibility(v)} aria-pressed={visibility === v}
+                  className={`flex-1 py-1.5 rounded-lg text-xs font-medium border transition-colors ${visibility === v ? "bg-orange-500 border-orange-500 text-white" : "border-slate-200 dark:border-slate-700 text-muted-foreground hover:border-orange-400"}`}>
+                  {v === "members" ? "Members" : v === "featured" ? "Featured" : "Admin Only"}
+                </button>
+              ))}
+            </div>
           </div>
           <div className="flex gap-3 pt-1">
             <Button variant="outline" className="flex-1" onClick={onClose} disabled={saving}>Cancel</Button>
@@ -307,6 +350,10 @@ const TABS: { key: MediaType | "albums"; label: string; icon: React.ElementType 
 const ChurchMedia = () => {
   const church = useChurch();
   const qc = useQueryClient();
+  const navigate = useNavigate();
+  const { isReadOnly } = usePermissions();
+  const readOnly = isReadOnly("media_management");
+  const [albumCreateRequest, setAlbumCreateRequest] = useState(0);
   const { checkAndNotifyStorageThresholds, notifyFeaturedMedia } = useMediaNotifications();
   const [activeTab, setActiveTab] = useState<MediaType | "albums">("image");
   const [uploadOpen, setUploadOpen] = useState(false);
@@ -318,7 +365,6 @@ const ChurchMedia = () => {
   const [searchQuery, setSearchQuery] = useState("");
   const [sortOrder, setSortOrder] = useState<"newest" | "oldest" | "name" | "size">("newest");
   const [viewMode, setViewMode] = useState<"grid" | "list">("grid");
-  const [upgradeModalOpen, setUpgradeModalOpen] = useState(false);
   const [expandedAudioId, setExpandedAudioId] = useState<string | null>(null);
   const [autoPlay, setAutoPlay] = useState(false);
   const [shuffle, setShuffle] = useState(false);
@@ -341,14 +387,7 @@ const ChurchMedia = () => {
     enabled: !!church.tenantId && activeTab !== "albums", staleTime: 60_000,
   });
 
-  const { data: albums = [], isLoading: albumsLoading } = useQuery({
-    queryKey: ["media-albums", church.tenantId],
-    queryFn: async () => {
-      const { data, error } = await supabase.from(TABLES.MEDIA_ALBUMS).select("*").eq("tenant_id", church.tenantId!).order("sort_order", { ascending: true });
-      if (error) throw error; return data || [];
-    },
-    enabled: !!church.tenantId, staleTime: 300_000,
-  });
+  const { data: albums = [] } = useAlbums(church.tenantId);
 
   const { data: storageStats } = useQuery<StorageStats | null>({
     queryKey: ["storage-stats", church.tenantId],
@@ -359,31 +398,10 @@ const ChurchMedia = () => {
     staleTime: 60_000,
   });
 
-  const { data: storagePlans = [] } = useQuery<StoragePlan[]>({
-    queryKey: ["storage-plans"],
-    queryFn: async () => { const { data } = await supabase.from(TABLES.STORAGE_PLANS).select("*").order("sort_order"); return data ?? []; },
-    staleTime: 300_000,
-  });
-
-  const { data: churchStorage } = useQuery({
-    queryKey: ["church-storage", church.tenantId],
-    queryFn: async () => { const { data } = await supabase.from(TABLES.CHURCH_STORAGE).select("storage_plan_id").eq("tenant_id", church.tenantId).single(); return data; },
-    staleTime: 60_000,
-  });
-
   const { data: mediaCategories = [] } = useQuery({
     queryKey: ["media-categories", church.tenantId],
     queryFn: async () => { const { data } = await supabase.from(TABLES.MEDIA_CATEGORIES).select("*").eq("tenant_id", church.tenantId).eq("status", "active").order("sort_order"); return data ?? []; },
     staleTime: 300_000,
-  });
-
-  const upgradeRequestMutation = useMutation({
-    mutationFn: async (planId: string) => {
-      const { error } = await supabase.from(TABLES.CHURCH_STORAGE).update({ upgrade_requested_at: new Date().toISOString(), upgrade_requested_plan_id: planId } as never).eq("tenant_id", church.tenantId);
-      if (error) throw error;
-    },
-    onSuccess: () => { qc.invalidateQueries({ queryKey: ["church-storage", church.tenantId] }); qc.invalidateQueries({ queryKey: ["storage-stats", church.tenantId] }); toast.success("Upgrade request sent! We'll be in touch within 24 hours."); },
-    onError: () => toast.error("Failed to send upgrade request"),
   });
 
   const deleteMut = useMutation({
@@ -456,18 +474,21 @@ const ChurchMedia = () => {
     <BlurFadeIn>
       <Helmet><title>Church Media — Vestry</title></Helmet>
       <PageHeader title="Church Media" subtitle="Manage your church's images, videos, and audio"
-        action={<Button onClick={() => setUploadOpen(true)}><Upload className="mr-2 h-4 w-4" />Upload {uploadLabel}</Button>} />
+        action={readOnly ? undefined : activeTab === "albums"
+          ? <Button onClick={() => setAlbumCreateRequest(n => n + 1)}><Plus className="mr-2 h-4 w-4" />Create Album</Button>
+          : <Button onClick={() => setUploadOpen(true)}><Upload className="mr-2 h-4 w-4" />Upload {uploadLabel}</Button>} />
+      {readOnly && <div className="mb-4"><ReadOnlyBanner permission="media_management" /></div>}
 
       {storageStats && (
         <BlurFadeIn delay={0.05} className="mb-4">
-          <StorageBar usedBytes={storageStats.used_bytes} limitBytes={storageStats.limit_bytes} planName={storageStats.plan_name} onUpgrade={() => setUpgradeModalOpen(true)} compact />
+          <StorageBar usedBytes={storageStats.used_bytes} limitBytes={storageStats.limit_bytes} planName={storageStats.plan_name} onUpgrade={() => navigate("/settings/billing")} compact />
         </BlurFadeIn>
       )}
 
       <AnimatePresence>
         {storageStats && (isNearLimit || isOverLimit) && (
           <BlurFadeIn delay={0.08} className="mb-5">
-            <StorageBar usedBytes={storageStats.used_bytes} limitBytes={storageStats.limit_bytes} planName={storageStats.plan_name} onUpgrade={() => setUpgradeModalOpen(true)} />
+            <StorageBar usedBytes={storageStats.used_bytes} limitBytes={storageStats.limit_bytes} planName={storageStats.plan_name} onUpgrade={() => navigate("/settings/billing")} />
           </BlurFadeIn>
         )}
       </AnimatePresence>
@@ -525,32 +546,7 @@ const ChurchMedia = () => {
       {isLoading ? (
         <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-3">{Array.from({ length: 10 }).map((_, i) => <Skeleton key={i} className="aspect-square rounded-lg" />)}</div>
       ) : activeTab === "albums" ? (
-        <div>
-          {albumsLoading ? (
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">{Array.from({ length: 6 }).map((_, i) => <Skeleton key={i} className="h-48 rounded-xl" />)}</div>
-          ) : albums.length === 0 ? (
-            <div className="flex flex-col items-center justify-center py-20 gap-3 text-center">
-              <FolderOpen className="h-16 w-16 text-muted-foreground/30" />
-              <h3 className="font-semibold text-lg">No albums yet</h3>
-              <p className="text-sm text-muted-foreground">Create albums to organise your media into collections.</p>
-              <Button onClick={() => toast.info("Album creation coming soon")}><Plus className="mr-2 h-4 w-4" />Create Album</Button>
-            </div>
-          ) : (
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-              {albums.map((album: any) => (
-                <div key={album.id} className="rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 overflow-hidden shadow-sm hover:shadow-md transition-shadow cursor-pointer">
-                  <div className="aspect-video bg-slate-100 dark:bg-slate-700 flex items-center justify-center">
-                    <FolderOpen className="h-12 w-12 text-slate-300" />
-                  </div>
-                  <div className="p-4">
-                    <p className="font-semibold text-sm">{album.name}</p>
-                    {album.description && <p className="text-xs text-muted-foreground mt-1 line-clamp-1">{album.description}</p>}
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
-        </div>
+        <AlbumsPanel tenantId={church.tenantId!} userId={church.userId} readOnly={readOnly} createRequest={albumCreateRequest} />
       ) : filtered.length === 0 ? (
         <EmptyState icon={activeTabInfo?.icon ?? ImageIcon} label={uploadLabel} onUpload={() => setUploadOpen(true)} />
       ) : activeTab === "image" ? (
@@ -562,7 +558,7 @@ const ChurchMedia = () => {
                 {item.is_featured && <span className="absolute top-2 left-2 bg-amber-500 text-white text-[10px] font-bold px-1.5 py-0.5 rounded">★ Featured</span>}
                 <div className="absolute inset-0 bg-black/0 group-hover:bg-black/20 transition-colors" />
                 <div className="absolute top-2 right-2 opacity-0 group-hover:opacity-100 transition-opacity">
-                  <ItemMenu item={item} onEdit={() => setEditingItem(item)} onDelete={() => setDeleteItem(item)} onFeatureToggle={() => featureMutation.mutate({ id: item.id, is_featured: !item.is_featured, title: item.title })} />
+                  {!readOnly && <ItemMenu item={item} onEdit={() => setEditingItem(item)} onDelete={() => setDeleteItem(item)} onFeatureToggle={() => featureMutation.mutate({ id: item.id, is_featured: !item.is_featured, title: item.title })} />}
                 </div>
               </div>
               <div className="p-3 space-y-1.5">
@@ -623,7 +619,7 @@ const ChurchMedia = () => {
                     className="h-8 w-8 rounded-full bg-indigo-100 dark:bg-indigo-900/30 flex items-center justify-center text-indigo-600 hover:bg-indigo-200 transition-colors shrink-0">
                     {expandedAudioId === item.id ? <ChevronUp className="h-4 w-4" /> : <Play className="h-4 w-4 ml-0.5" />}
                   </button>
-                  <ItemMenu item={item} onEdit={() => setEditingItem(item)} onDelete={() => setDeleteItem(item)} onFeatureToggle={() => featureMutation.mutate({ id: item.id, is_featured: !item.is_featured, title: item.title })} />
+                  {!readOnly && <ItemMenu item={item} onEdit={() => setEditingItem(item)} onDelete={() => setDeleteItem(item)} onFeatureToggle={() => featureMutation.mutate({ id: item.id, is_featured: !item.is_featured, title: item.title })} />}
                 </div>
                 {expandedAudioId === item.id && (
                   <div className="px-4 pb-4 border-t border-slate-100 dark:border-slate-700 pt-3">
@@ -641,7 +637,7 @@ const ChurchMedia = () => {
               <div className="relative h-[200px] bg-slate-900 overflow-hidden">
                 <video src={item.file_url} className="w-full h-full object-cover" controls />
                 <div className="absolute top-2 right-2 opacity-0 group-hover:opacity-100 transition-opacity z-10">
-                  <ItemMenu item={item} onEdit={() => setEditingItem(item)} onDelete={() => setDeleteItem(item)} onFeatureToggle={() => featureMutation.mutate({ id: item.id, is_featured: !item.is_featured, title: item.title })} />
+                  {!readOnly && <ItemMenu item={item} onEdit={() => setEditingItem(item)} onDelete={() => setDeleteItem(item)} onFeatureToggle={() => featureMutation.mutate({ id: item.id, is_featured: !item.is_featured, title: item.title })} />}
                 </div>
               </div>
               <div className="p-3 space-y-1.5">
@@ -665,15 +661,15 @@ const ChurchMedia = () => {
                 {lightbox.category && <span className="inline-block mt-0.5 px-2 py-0.5 rounded-full text-[11px] font-medium bg-white/10 text-white/70">{lightbox.category}</span>}
               </div>
               <div className="flex items-center gap-2 shrink-0">
-                <Button size="sm" variant="secondary" onClick={() => { setLightbox(null); setEditingItem(lightbox); }}><Pencil className="h-4 w-4 mr-1.5" />Edit</Button>
-                <Button size="sm" variant="destructive" onClick={() => { setLightbox(null); setDeleteItem(lightbox); }}><Trash2 className="h-4 w-4 mr-1.5" />Delete</Button>
+                {!readOnly && <Button size="sm" variant="secondary" onClick={() => { setLightbox(null); setEditingItem(lightbox); }}><Pencil className="h-4 w-4 mr-1.5" />Edit</Button>}
+                {!readOnly && <Button size="sm" variant="destructive" onClick={() => { setLightbox(null); setDeleteItem(lightbox); }}><Trash2 className="h-4 w-4 mr-1.5" />Delete</Button>}
               </div>
             </div>
           </div>
         </div>
       )}
 
-      {editingItem && <EditDialog item={editingItem} onClose={() => setEditingItem(null)} onSuccess={invalidate} categories={mediaCategories} />}
+      {editingItem && <EditDialog item={editingItem} onClose={() => setEditingItem(null)} onSuccess={invalidate} categories={mediaCategories} albums={albums} />}
 
       <AlertDialog open={!!deleteItem} onOpenChange={v => { if (!v) setDeleteItem(null); }}>
         <AlertDialogContent>
@@ -685,9 +681,8 @@ const ChurchMedia = () => {
         </AlertDialogContent>
       </AlertDialog>
 
-      <UploadDialog open={uploadOpen} onOpenChange={setUploadOpen} mediaType={(activeTab === "albums" ? "image" : activeTab) as MediaType} tenantId={church.tenantId!} userId={church.userId} onSuccess={invalidate} categories={mediaCategories} storageStats={storageStats} />
+      <UploadDialog open={uploadOpen} onOpenChange={setUploadOpen} mediaType={(activeTab === "albums" ? "image" : activeTab) as MediaType} tenantId={church.tenantId!} userId={church.userId} onSuccess={invalidate} categories={mediaCategories} storageStats={storageStats} albums={albums} />
 
-      <StorageUpgradeModal isOpen={upgradeModalOpen} onClose={() => setUpgradeModalOpen(false)} currentPlanId={churchStorage?.storage_plan_id ?? ""} plans={storagePlans} onRequestUpgrade={async (planId) => { await upgradeRequestMutation.mutateAsync(planId); }} />
     </BlurFadeIn>
   );
 };

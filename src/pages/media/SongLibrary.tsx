@@ -1,2 +1,2 @@
-// Import the new enhanced Song Library UI Revamp
-export { default } from './SongLibrary/index';
+// Song Library (Finding 12): rebuilt 5 Dec 2026, see SongLibraryPage.tsx.
+export { default } from "./SongLibraryPage";
