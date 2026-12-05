@@ -680,6 +680,24 @@ Tests: rolled-back staging transaction 21/21; P1 178/178; P2 57/57; typecheck 40
   - Pre-flight 348/36, no drift. New checks: 63 (open storage write rules; empty on staging) and 64 (media files outside a church folder; 0).
 - **Gate B:** check 64 must be 0 on Production before applying, or those files become unreachable.
 
+**M2: separate Media permission and media table rules. PASS on staging** (`7841268`, migration `20261205100000_media_permission_and_tables`, applied):
+- **User decision (5 Dec):** add a separate **Media** permission (`media_management`). It covers sermons, sermon preparation and archives, the song library and set lists, church media and albums, and Graphics Studio. It appears in the role editor, fine-tune permissions, page gating and the read-only and no-access panels.
+- **Existing access kept:** custom roles and per-person overrides that set Communication tools get the same level for Media.
+- **Holes closed** (a control run on staging confirmed both before the fix):
+  - Most media tables had one rule, "any account with a users row in the church may do anything", so staff with read-only access could change sermons.
+  - Portal members could see no sermons at all.
+  - Every rule on 19 media tables is replaced. Writes need Media access; staff reads need Media read access.
+  - Portal members see published sermons, sermon series, albums, photos, members/featured media items and active categories. Songs, set lists, files, studio media and archives are staff only.
+- Media storage buckets now use Media instead of Communication tools.
+- **Tests:**
+  - Rolled-back transaction 18/18: backfill; admin/staff writes; Church B and member writes refused; member sees published only; read-only staff can read but not write, and can't upload; a "No access" role hides sermons.
+  - Canary `staging-canary-media-permission.spec.ts` 3/3 on Preview `vestry-9kuhokktr` (built from `7841268`):
+    - the admin creates a role with Media = No access in the role editor and assigns it;
+    - that staff member can neither see nor add sermons through the API, and Church B never sees Church A's sermon;
+    - once the role is removed, staff see it again; the QA sermon is deleted.
+  - P1 178/178; P2 67/67; typecheck 408; build OK; pre-flight 349/37, no drift.
+- Livestream tables keep their current rules until the livestream phase.
+
 ## Security observations queued for later phases
 - `public.tenants` stores provider credentials (`daraja_consumer_secret`, `at_api_key`, `whatsapp_access_token`, …) in ordinary columns → Phase 5 RLS/column-privilege review.
 
