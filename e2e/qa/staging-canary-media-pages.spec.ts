@@ -43,7 +43,7 @@ test('F13: admin uploads an image, creates an album, adds the image; persists; t
   await signIn(page, 'A_ADMIN');
   await page.goto('/church-media');
   await settle(page);
-  await page.getByRole('button', { name: 'Upload Images' }).click();
+  await page.getByRole('button', { name: 'Upload Images' }).first().click();
   const dlg = page.getByRole('dialog');
   await dlg.locator('input[type="file"]').setInputFiles({ name: 'qa-canary.png', mimeType: 'image/png', buffer: PNG });
   await dlg.getByPlaceholder('Enter image title').fill(imgTitle);
@@ -133,6 +133,7 @@ test('F12: songs open in a detail view; a set list keeps its songs in the saved 
   await page.getByRole('alertdialog').getByRole('button', { name: 'Delete set list' }).click();
   await expect(toast(page, 'Set list deleted')).toBeVisible();
   await page.getByRole('tab', { name: 'Songs' }).click();
+  await page.getByRole('button', { name: 'List view' }).click();
   for (const title of [s1, s2]) {
     await page.getByTestId('song-row').filter({ hasText: title }).click();
     await page.getByTestId('song-detail').getByRole('button', { name: 'Delete' }).click();

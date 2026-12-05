@@ -698,6 +698,37 @@ Tests: rolled-back staging transaction 21/21; P1 178/178; P2 57/57; typecheck 40
   - P1 178/178; P2 67/67; typecheck 408; build OK; pre-flight 349/37, no drift.
 - Livestream tables keep their current rules until the livestream phase.
 
+### M3 Media pages: Findings 12, 13, 15 (5 Dec 2026, commit `d097ed1`)
+- **F15 Sermons:**
+  - Saving failed with HTTP 400 because the form sends `description` and the table had no such column. Migration `20261205110000` adds it.
+  - Duplicate no longer copies the computed `reactions` field.
+  - Every sermon action now shows an error when it fails.
+  - Read-only Media staff see no edit controls.
+- **F13 Church Media albums:**
+  - The Albums tab was a placeholder. Albums can now be created, edited and deleted; images can be added, removed and set as cover; upload and edit can choose an album.
+  - Added the album columns the screens use: `description`, `sort_order`, `visibility` (members/admin), `updated_at`. Members see only albums shared with members.
+  - A trigger refuses putting an image in another church's album.
+  - Deleting an album keeps its images in the library.
+  - Storage "Upgrade" now opens Billing instead of the retired storage plans.
+- **F12 Song Library:**
+  - The old 153-file module had placeholder set list actions (they only logged to the console), and songs could not be opened. It is replaced by `SongLibraryPage.tsx`:
+    - a song detail view;
+    - add, edit and delete songs;
+    - set lists with a song picker and reordering;
+    - "Save order", which saves atomically through `save_set_list_order` (migration `20261205120000`, SECURITY INVOKER: only songs of the same church, each listed once).
+  - Type errors dropped from 408 to 75 (ratchet baseline updated).
+- **Tests:**
+  - Rolled-back transactions: 10/10 for the columns, album visibility and cross-church album trigger; 9/9 for set list save (order, foreign or duplicate songs refused, Church B and members refused).
+  - Canary `staging-canary-media-pages.spec.ts` 3/3 on Preview `vestry-cuwb89nw5` (built from `d097ed1`, `VITE_FEATURE_MEDIA=true` on Preview only):
+    - sermon with description saved, still there after reload, then deleted;
+    - image uploaded, album created, image added, album shows "1 image" after reload; then album and image deleted (storage file removed too);
+    - two songs open in their detail view; a set list keeps the saved order after reload; everything deleted.
+    - First runs failed on test selectors only (two "Upload Images" buttons on an empty library; grid view after reload). Two songs left by the failed run were deleted by SQL.
+  - DB check afterwards: 0 QA-CANARY songs, set lists, albums, media items and sermons.
+  - P1 178/178; P2 67/67; stage11c 15/15; typecheck 75 (ratchet passes); build OK; pre-flight 351/39, no drift.
+- **Housekeeping:** 6 storage files from the 20 Nov canaries remain (`incident-attachments`, `asset-images`, `facility-images`, named `qa-canary-own-*`). Remove them through the Storage API in a later cleanup.
+- **Still open in media:** member portal sermons and albums pages; Sermon Preparation and sermon archives; Graphics Studio (needs Canva keys); livestream (Finding 16).
+
 ## Security observations queued for later phases
 - `public.tenants` stores provider credentials (`daraja_consumer_secret`, `at_api_key`, `whatsapp_access_token`, …) in ordinary columns → Phase 5 RLS/column-privilege review.
 
