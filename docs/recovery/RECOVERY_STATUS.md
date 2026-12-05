@@ -656,6 +656,30 @@ Tests: rolled-back staging transaction 21/21; P1 178/178; P2 57/57; typecheck 40
 - Tests: rolled-back transaction 8/8; canary against the deployed functions 3/3 (no sign-in → 401 ×3; Church B admin on Church A → 403; Church A admin: other church's member → 404, unknown booking → 404, relay → 410). P2 61/61, typecheck 408, build OK. Pre-flight 347/35.
 - **Gate B:** if these three functions are deployed on Production, redeploy them from this branch (or delete them) before go-live. Live email sending still needs `RESEND_API_KEY` as a function secret and `VITE_FEATURE_APP_EMAIL=true`.
 
+## §25 Deferred features: build before release; M1 media storage rules (5 Dec 2026)
+
+**User decision (5 Dec):** build every deferred and not-started feature before the release work. Order: media, AI groundwork, livestream, push, CAPTCHA. SMS uses **Africa's Talking**. Sentry and PostHog setup is done. The keys still needed are listed in the Claude doc "Vestry Hub — Keys and Accounts Needed".
+
+**M1 PASS on staging** (migration `20261205090000_media_storage_scoping`, applied):
+- **Audit findings:**
+  - 8 buckets let any signed-in user upload, delete or read anywhere, across churches: `sermon-audio`, `sermon-documents`, `sermon-thumbnails`, `sermon-archives`, `church-audio`, `church-video`, `quiz-covers`, `facility-videos`.
+  - `survey-uploads` let anyone upload anywhere, and every signed-in user could read every church's survey files.
+  - Two buckets the app uploads to did not exist: `church-media` (Church Media images and the SEO share image) and `resources` (Discipleship Resources documents). Those uploads failed. Their old open rules were removed too.
+  - `facility-videos` was private, but the pages use public URLs, so the videos never played. It is now public, like facility images.
+- **Now:**
+  - Writes need the church folder plus the area permission: sermons and church media → `communication_tools`; discipleship files and quiz covers → `groups_ministries`; `church-video` → either; `church-media` → also `church_settings`; facility videos → facility managers.
+  - API reads are limited to people of that church. Sermon archives and survey files are staff only.
+  - Public survey answers can attach files only under `<church>/<open survey>/` (`SurveyTake.tsx` path changed).
+- **Tests:**
+  - Rolled-back transaction: 24/24 (upload, read, and cross-church and anonymous refusals).
+  - Canary `staging-canary-media-storage.spec.ts`: 3/3 against the real Storage API on Preview `vestry-h09wob4uq`. Each bucket gets an accepted file type, so a refusal can only come from the rules. Every refusal shows the row-level security message.
+    - Church B admin is refused in 6 Church A buckets.
+    - Not signed in: a loose survey file and a sermon upload are both refused.
+    - Church A uploads; Church B can neither sign nor delete the file; Church A removes it.
+  - P2 contracts 64/64; typecheck 408.
+  - Pre-flight 348/36, no drift. New checks: 63 (open storage write rules; empty on staging) and 64 (media files outside a church folder; 0).
+- **Gate B:** check 64 must be 0 on Production before applying, or those files become unreachable.
+
 ## Security observations queued for later phases
 - `public.tenants` stores provider credentials (`daraja_consumer_secret`, `at_api_key`, `whatsapp_access_token`, …) in ordinary columns → Phase 5 RLS/column-privilege review.
 

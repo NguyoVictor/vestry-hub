@@ -7,7 +7,7 @@ Vercel Production settings; each needs the user's explicit go-ahead.**
 
 Legend: ⬜ open · 🔶 in progress · ✅ done (with evidence) · 🔒 needs user decision/approval
 
-_Last updated: 2026-11-20 (after Phase 2 acceptance)._
+_Last updated: 2026-12-05 (media storage rules, §25)._
 
 ## A. Release mapping & environments (blocks Gate A)
 | # | Item | Status | Notes |
@@ -95,7 +95,7 @@ _Last updated: 2026-11-20 (after Phase 2 acceptance)._
 | F7 | **6 tables referenced by code are absent on staging:** `chart_of_accounts` (Finding 22), `fund_transactions`, `invoices`, `journal_entries`, `journal_lines`, `payroll_payments` | ⬜ Phase 9 | Decide per table: create via reviewed migration vs. repoint code to existing tables. Verify Production schema separately. |
 | F2 | Real browser E2E (disposable local Docker QA + preview bypass token) | ⬜ Phase 1 | |
 | F3 | All 27 findings + 4 product items ACCEPTED | 🔶 20 accepted · 1 awaiting sign-off (27) · 6 deferred (10, 11, 12, 13, 15, 16) = 27 | Findings 1–9, 14, 17–19, 20 (non-AI), 21–26 ACCEPTED 20 Nov; 27 + Phase 10 product items STAGING_TEST_PASS; 10, 11, 12, 13, 15, 16 + AI part of 20 DEFERRED (user scope). |
-| F9 | Storage buckets on Production: create `facility-thumbnails`, `incident-attachments`, `church-logos` via migration `20261120120000`; verify Production bucket list first (names/visibility may differ) | ⬜ Gate B | Deferred media buckets (`church-media`, `sermon-recordings`, `quiz-documents`) only if media ships. |
+| F9 | Storage buckets on Production: create `facility-thumbnails`, `incident-attachments`, `church-logos` via migration `20261120120000`; verify Production bucket list first (names/visibility may differ) | ⬜ Gate B | **5 Dec:** migration `20261205090000` creates `church-media` and `resources`, makes `facility-videos` public, and scopes 12 media/survey buckets to the church folder (RECOVERY_STATUS §25). Before applying on Production, pre-flight check 63 lists the open rules it replaces and check 64 must be 0 (files outside a church folder would become unreachable). |
 | F8 | New churches get **no service request types** → requests unusable | ✅ staging (migration `20261120100000`) | Production: the migration's backfill seeds only churches with zero types — review the Production count first (Gate B rehearsal). |
 | F4 | Untested Finding 1 paths canaried: CSV import, QR self-registration | ⬜ | |
 | F5 | Full staging UAT sign-off | 🔒 user | |

@@ -1,5 +1,5 @@
 -- Gate B pre-flight / post-flight — READ-ONLY. Generated from supabase/migrations
--- (347 versions, 35 recovery). Run against the TARGET project with a
+-- (348 versions, 36 recovery). Run against the TARGET project with a
 -- read-only connection, e.g.:
 --   supabase db query --db-url "<target read-only url>" --read-only -f docs/recovery/gate-b/preflight_production_readonly.sql
 -- Returns one row per check: (section, check_name, value). Writes nothing.
@@ -350,10 +350,11 @@ WITH repo(version) AS (VALUES
     ('20261128100000'),
     ('20261128120000'),
     ('20261128130000'),
-    ('20261128140000')
+    ('20261128140000'),
+    ('20261205090000')
 ),
 remote AS (SELECT version FROM supabase_migrations.schema_migrations),
-recovery(version) AS (SELECT unnest(ARRAY['20261119101722','20261120043624','20261120052702','20261120083842','20261120100000','20261120120000','20261120140000','20261120150000','20261120160000','20261120170000','20261120180000','20261120190000','20261120200000','20261120210000','20261120220000','20261120230000','20261120240000','20261121090000','20261121110000','20261121120000','20261123100000','20261123110000','20261123120000','20261123130000','20261123140000','20261123150000','20261123160000','20261124090000','20261124110000','20261124120000','20261128090000','20261128100000','20261128120000','20261128130000','20261128140000']))
+recovery(version) AS (SELECT unnest(ARRAY['20261119101722','20261120043624','20261120052702','20261120083842','20261120100000','20261120120000','20261120140000','20261120150000','20261120160000','20261120170000','20261120180000','20261120190000','20261120200000','20261120210000','20261120220000','20261120230000','20261120240000','20261121090000','20261121110000','20261121120000','20261123100000','20261123110000','20261123120000','20261123130000','20261123140000','20261123150000','20261123160000','20261124090000','20261124110000','20261124120000','20261128090000','20261128100000','20261128120000','20261128130000','20261128140000','20261205090000']))
 SELECT * FROM (
   SELECT 1 o, 'migrations' section, 'repo versions' check_name, count(*)::text value FROM repo
   UNION ALL SELECT 2, 'migrations', 'remote versions', count(*)::text FROM remote
@@ -383,5 +384,7 @@ SELECT * FROM (
   UNION ALL SELECT 60, 'billing', 'subscription payment attempts', CASE WHEN to_regclass('public.subscription_payment_attempts') IS NULL THEN 'table missing' ELSE (SELECT count(*)::text FROM public.subscription_payment_attempts) END
   UNION ALL SELECT 61, 'billing', 'cron jobs that extend paid periods without payment (20261128120000 removes them)', coalesce((SELECT string_agg(jobname || '@' || schedule, ',') FROM cron.job WHERE command ILIKE '%reset-monthly-credits%' OR command ILIKE '%reset-email-quota%'), '')
   UNION ALL SELECT 62, 'billing', 'existing AI credit functions (signatures)', coalesce((SELECT string_agg(n.nspname || '.' || p.proname || '(' || pg_get_function_identity_arguments(p.oid) || ')', ',' ORDER BY p.proname) FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace WHERE p.proname IN ('reserve_ai_request','release_ai_request','reserve_ai_credit','release_ai_credit')), '')
+  UNION ALL SELECT 63, 'storage', 'storage write rules open to any signed-in user (20261205090000 replaces them)', coalesce((SELECT string_agg(policyname, ',' ORDER BY policyname) FROM pg_policies WHERE schemaname = 'storage' AND tablename = 'objects' AND cmd <> 'SELECT' AND coalesce(qual, with_check) ~ '^\(bucket_id = ''[a-z-]+''::text\)$'), '')
+  UNION ALL SELECT 64, 'storage', 'objects in media buckets not under a church folder (would become unreachable)', (SELECT count(*)::text FROM storage.objects o WHERE o.bucket_id IN ('sermon-audio','sermon-documents','sermon-thumbnails','sermon-archives','church-audio','church-video','church-media','song-cover-art','resources','quiz-covers','facility-videos','survey-uploads') AND NOT EXISTS (SELECT 1 FROM public.tenants t WHERE t.id::text = split_part(o.name, '/', 1)))
   UNION ALL SELECT 56, 'data', 'service_request_types tenants with zero types', (SELECT count(*)::text FROM public.tenants t WHERE NOT EXISTS (SELECT 1 FROM public.service_request_types s WHERE s.tenant_id = t.id::text))
 ) x ORDER BY o;

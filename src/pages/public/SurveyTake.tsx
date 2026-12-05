@@ -26,12 +26,14 @@ interface Question {
 
 // ─── Question Input ───────────────────────────────────────────────────────────
 function QuestionInput({
-  question, index, value, onChange,
+  question, index, value, onChange, uploadFolder,
 }: {
   question: Question;
   index: number;
   value: any;
   onChange: (val: any) => void;
+  /** "<church id>/<survey id>": the storage rule only accepts files for an open survey. */
+  uploadFolder: string;
 }) {
   if (question.type === "short_text") {
     return (
@@ -211,7 +213,7 @@ function QuestionInput({
             const file = e.target.files?.[0];
             if (!file) return;
             if (file.size > 10 * 1024 * 1024) { toast.error("File must be under 10MB"); return; }
-            const path = `${Date.now()}-${file.name}`;
+            const path = `${uploadFolder}/${Date.now()}-${file.name.replace(/[^\w.-]+/g, "_")}`;
             const { data, error } = await supabase.storage.from("survey-uploads").upload(path, file);
             if (error) { toast.error("Upload failed"); return; }
             onChange(data.path);
@@ -427,6 +429,7 @@ export default function SurveyTakePage() {
               index={currentQ}
               value={answers[currentQ]}
               onChange={val => setAnswers(prev => ({ ...prev, [currentQ]: val }))}
+              uploadFolder={`${survey.tenant_id}/${surveyId}`}
             />
           </div>
         )}
