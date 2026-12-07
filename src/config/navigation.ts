@@ -15,6 +15,7 @@ export interface NavGroup { label: string; items: NavItem[]; }
 export const navigationGroups: NavGroup[] = [
   { label: "Overview", items: [
     { title: "Dashboard", path: "/dashboard", icon: LayoutDashboard },
+    { title: "AI Assistant", path: "/ai-assistant", icon: Bot },
   ]},
   { label: "People", items: [
     { title: "Members", path: "/members", icon: Users },

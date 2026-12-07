@@ -25,7 +25,7 @@ export const FEATURE_LABELS: Record<LaunchFeature, string> = {
 
 /** Admin + member-portal pages hidden while their area is deferred. */
 export const DEFERRED_PATHS: ReadonlyArray<[string, LaunchFeature]> = [
-  ["/ai-tools", "ai"],
+  ["/ai-tools", "ai"], ["/ai-assistant", "ai"],
   ["/graphics-studio", "media"], ["/song-library", "media"],
   ["/church-media", "media"], ["/sermon-preparation", "media"], ["/sermons", "media"],
   ["/livestreaming", "livestream"], ["/settings/livestreaming", "livestream"],
@@ -35,7 +35,7 @@ export const DEFERRED_PATHS: ReadonlyArray<[string, LaunchFeature]> = [
 /** Server functions that belong to a deferred area (not deployed for launch). */
 export const FUNCTION_FEATURE: Readonly<Record<string, LaunchFeature>> = {
   "generate-ai-content": "ai", "generate-ai-email": "ai", "generate-sermon": "ai", "transcribe-audio": "ai",
-  "process-sermon-archive": "ai", "generate-quiz": "ai",
+  "process-sermon-archive": "ai", "generate-quiz": "ai", "ai-assistant": "ai",
   "canva-api": "media", "canva-oauth": "media",
   "send-communication": "appEmail", "send-member-welcome": "appEmail", "send-booking-confirmation": "appEmail",
   "legal-signature-notify": "appEmail", "data-download-request": "appEmail", "website-consultation": "appEmail",

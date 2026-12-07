@@ -107,6 +107,7 @@ const SermonsPage = lazy(() => import("./pages/media/Sermons"));
 const SermonsRevampedPage = lazy(() => import("./pages/media/SermonsRevamped"));
 const AIToolsPage = lazy(() => import("./pages/media/AITools"));
 const LivestreamingPage = lazy(() => import("./pages/livestream/LivestreamAdmin"));
+const AiAssistantPage = lazy(() => import("./pages/ai/AiAssistant"));
 const PublicSermonsPage = lazy(() => import("./pages/public/PublicSermons"));
 const PublicSermonDetailPage = lazy(() => import("./pages/public/PublicSermonDetail"));
 const MemberSermonsRevampedPage = lazy(() => import("./pages/member/MemberSermonsRevamped"));
@@ -269,7 +270,7 @@ const FINANCE_PATHS = ["/give-online", "/giving-records", "/pledge-campaigns", "
 const OPS_PATHS = ["/services", "/events", "/volunteering", "/member-requests", "/board-meetings", "/facility-booking"];
 const SEC_COMM_PATHS = ["/security-centre", "/incident-management", "/communications", "/communications/compose", "/announcements", "/member-messaging", "/testimonies", "/surveys"];
 const GROWTH_PATHS = ["/discipleship", "/discipleship/graduates", "/discipleship-resources", "/outreach", "/resources-store", "/training"];
-const ADMIN_PATHS = ["/reports", "/branches"];
+const ADMIN_PATHS = ["/reports", "/branches", "/ai-assistant"];
 const MEDIA_PATHS = ["/church-media", "/asset-management", "/song-library", "/graphics-studio", "/sermon-preparation", "/bible-explorer", "/sermons", "/ai-tools"];
 
 const App = () => {
@@ -409,6 +410,7 @@ const App = () => {
                 <Route path="/training/quizzes" element={<Suspense fallback={<Fallback />}><QuizLibrary /></Suspense>} />
                 {/* Analytics & Branches routes */}
                 <Route path="/reports" element={<Suspense fallback={<Fallback />}><Reports /></Suspense>} />
+                <Route path="/ai-assistant" element={<Suspense fallback={<Fallback />}><AiAssistantPage /></Suspense>} />
                 <Route path="/branches" element={<Suspense fallback={<Fallback />}><Branches /></Suspense>} />
                 <Route path="/branches/:branchId" element={<Suspense fallback={<Fallback />}><BranchDetail /></Suspense>} />
                 {/* Media routes */}
