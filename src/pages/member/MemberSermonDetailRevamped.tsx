@@ -133,22 +133,27 @@ export default function MemberSermonDetailRevamped() {
   const toggleBookmark = useMutation({
     mutationFn: async () => {
       if (isBookmarked) {
-        await supabase
+        const { error } = await supabase
           .from('sermon_bookmarks')
           .delete()
           .eq('sermon_id', sermonId!)
           .eq('member_id', member.userId);
+        if (error) throw error;
       } else {
-        await supabase.from('sermon_bookmarks').insert({
+        const { error } = await supabase.from('sermon_bookmarks').insert({
           tenant_id: member.churchId,
           sermon_id: sermonId!,
           member_id: member.userId,
         } as any);
+        if (error) throw error;
       }
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['sermon-bookmark'] });
       toast.success(isBookmarked ? 'Removed from bookmarks' : 'Added to bookmarks');
+    },
+    onError: (error: unknown) => {
+      toast.error(toUserFacingError(error, 'Could not update your bookmark'));
     },
   });
 
@@ -186,25 +191,29 @@ export default function MemberSermonDetailRevamped() {
   // Save notes (auto-save)
   const saveNotes = useMutation({
     mutationFn: async (content: string) => {
-      const { data: existing } = await supabase
+      const { data: existing, error: findError } = await supabase
         .from('sermon_notes')
         .select('id')
         .eq('sermon_id', sermonId!)
         .eq('member_id', member.userId)
-        .single();
+        .limit(1)
+        .maybeSingle();
+      if (findError) throw findError;
 
       if (existing) {
-        await supabase
+        const { error } = await supabase
           .from('sermon_notes')
-          .update({ notes_content: content })
+          .update({ notes_content: content, updated_at: new Date().toISOString() })
           .eq('id', existing.id);
+        if (error) throw error;
       } else {
-        await supabase.from('sermon_notes').insert({
+        const { error } = await supabase.from('sermon_notes').insert({
           tenant_id: member.churchId,
           sermon_id: sermonId!,
           member_id: member.userId,
           notes_content: content,
         } as any);
+        if (error) throw error;
       }
     },
     onMutate: () => {
@@ -215,9 +224,9 @@ export default function MemberSermonDetailRevamped() {
       setLastSavedNotes(new Date());
       queryClient.invalidateQueries({ queryKey: ['sermon-notes'] });
     },
-    onError: (error: any) => {
+    onError: (error: unknown) => {
       setIsSavingNotes(false);
-      console.error('Failed to save notes:', error);
+      toast.error(toUserFacingError(error, 'Your notes were not saved'));
     },
   });
 

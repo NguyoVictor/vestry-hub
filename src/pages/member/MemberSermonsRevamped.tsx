@@ -18,6 +18,7 @@ import {
 } from 'lucide-react';
 import { format } from 'date-fns';
 import { toast } from 'sonner';
+import { toUserFacingError } from '@/lib/userFacingError';
 import { cn } from '@/lib/utils';
 
 type ViewMode = 'grid' | 'list';
@@ -374,22 +375,27 @@ function SermonCard({ sermon, viewMode, isBookmarked, userReactions, reactionCou
     mutationFn: async (e: React.MouseEvent) => {
       e.stopPropagation();
       if (isBookmarked) {
-        await supabase
+        const { error } = await supabase
           .from('sermon_bookmarks')
           .delete()
           .eq('sermon_id', sermon.id)
           .eq('member_id', member.userId);
+        if (error) throw error;
       } else {
-        await supabase.from('sermon_bookmarks').insert({
+        const { error } = await supabase.from('sermon_bookmarks').insert({
           tenant_id: member.churchId,
           sermon_id: sermon.id,
           member_id: member.userId,
         } as any);
+        if (error) throw error;
       }
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['sermon-bookmarks'] });
       toast.success(isBookmarked ? 'Removed from bookmarks' : 'Added to bookmarks');
+    },
+    onError: (error: unknown) => {
+      toast.error(toUserFacingError(error, 'Could not update your bookmark'));
     },
   });
 

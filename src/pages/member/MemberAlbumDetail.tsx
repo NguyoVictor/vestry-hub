@@ -33,8 +33,10 @@ export default function MemberAlbumDetail() {
   const { data: album } = useQuery({
     queryKey: ["member-album", albumId],
     queryFn: async () => {
-      const { data } = await supabase.from(TABLES.MEDIA_ALBUMS).select("*").eq("id", albumId!).single();
-      return data;
+      const { data, error } = await supabase.from("media_albums").select("*")
+        .eq("id", albumId!).eq("tenant_id", member.churchId).maybeSingle();
+      if (error) throw error;
+      return data as unknown as { id: string; name: string; description: string | null } | null;
     },
     enabled: !!albumId,
     staleTime: 300_000,

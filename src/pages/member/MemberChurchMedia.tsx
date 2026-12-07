@@ -16,6 +16,7 @@ import { TABLES } from "@/lib/schema";
 import type { ChurchMediaItem, MediaCategory } from "@/types/media";
 
 type ActiveTab = "image" | "audio" | "video" | "albums";
+type MemberAlbum = { id: string; name: string; description: string | null; cover_photo_url: string | null; visibility: string };
 
 function formatDuration(seconds: number | null): string {
   if (!seconds) return "";
@@ -71,11 +72,15 @@ const MemberChurchMedia = () => {
     staleTime: 300_000,
   });
 
-  const { data: albums = [], isLoading: albumsLoading } = useQuery({
+  const { data: albums = [], isLoading: albumsLoading } = useQuery<MemberAlbum[]>({
     queryKey: ["member-media-albums", member.churchId],
     queryFn: async () => {
-      const { data } = await supabase.from(TABLES.MEDIA_ALBUMS).select("*").eq("tenant_id", member.churchId).in("visibility", ["members"]).order("sort_order");
-      return data ?? [];
+      // Row rules already limit members to albums shared with members; filtered here too.
+      const { data, error } = await supabase.from("media_albums").select("*")
+        .eq("tenant_id", member.churchId)
+        .order("sort_order" as never).order("created_at", { ascending: false });
+      if (error) throw error;
+      return ((data ?? []) as unknown as MemberAlbum[]).filter(a => a.visibility === "members");
     },
     staleTime: 300_000,
   });
@@ -290,14 +295,14 @@ const MemberChurchMedia = () => {
                   <MediaEmptyState icon={FolderOpen} title="No albums yet" subtitle="Our media team is organizing photos into albums." />
                 ) : (
                   <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-                    {albums.map((album: any, i: number) => (
+                    {albums.map((album, i) => (
                       <BlurFadeIn key={album.id} delay={i * 0.06}>
                         <motion.div whileHover={{ y: -4 }} transition={{ type: "spring", stiffness: 400, damping: 25 }}
                           className="rounded-2xl overflow-hidden border border-slate-200 bg-white shadow-sm cursor-pointer"
                           onClick={() => navigate(`/member/church-media/albums/${album.id}`)}>
                           <div className="aspect-video bg-slate-100 flex items-center justify-center overflow-hidden">
-                            {album.cover_url ? (
-                              <img src={album.cover_url} alt={album.name} className="w-full h-full object-cover" />
+                            {album.cover_photo_url ? (
+                              <img src={album.cover_photo_url} alt={album.name} className="w-full h-full object-cover" />
                             ) : (
                               <FolderOpen className="h-12 w-12 text-slate-300" />
                             )}
