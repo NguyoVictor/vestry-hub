@@ -50,7 +50,7 @@ describe('launch scope (Phase 6)', () => {
       expect(deferredFeatureForPath(p), p).not.toBeNull();
       expect(isAdminPathEnabled(p, cfg), p).toBe(false);
     }
-    for (const p of ['/member/church-media', '/member/sermons', '/member/livestreaming']) expect(isMemberPathEnabled(p, cfg), p).toBe(false);
+    for (const p of ['/member/church-media', '/member/sermons', '/member/livestreaming', '/member/watch-live']) expect(isMemberPathEnabled(p, cfg), p).toBe(false);
     for (const p of ['/training/quizzes', '/training/host/abc', '/dashboard', '/members', '/families', '/facility-booking', '/incident-management', '/asset-management', '/bible-explorer', '/settings/general', '/giving-records'])
       expect(isAdminPathEnabled(p, cfg), p).toBe(true);
     for (const p of ['/member/profile', '/member/requests', '/member/bible']) expect(isMemberPathEnabled(p, cfg), p).toBe(true);

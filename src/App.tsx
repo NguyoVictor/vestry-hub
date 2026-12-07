@@ -82,8 +82,7 @@ const MemberVolunteerPage = lazy(() => import("./pages/member/MemberVolunteer"))
 const MemberChildrenPage = lazy(() => import("./pages/member/MemberChildren"));
 const MemberSurveysPage = lazy(() => import("./pages/member/MemberSurveys"));
 const MemberFacilityBookingPage = lazy(() => import("./pages/member/MemberFacilityBooking"));
-const MemberLivestreamingPage = lazy(() => import("./pages/member/MemberLivestreaming"));
-const MemberWatchLivePage = lazy(() => import("./pages/member/MemberWatchLive"));
+const MemberLivePage = lazy(() => import("./pages/member/MemberLive"));
 const MemberOutreachPage = lazy(() => import("./pages/member/MemberOutreach"));
 const MemberWhatsAppPage = lazy(() => import("./pages/member/MemberWhatsApp"));
 const SurveyTakePage = lazy(() => import("./pages/public/SurveyTake"));
@@ -107,7 +106,7 @@ const BibleExplorerPage = lazy(() => import("./pages/media/BibleExplorer"));
 const SermonsPage = lazy(() => import("./pages/media/Sermons"));
 const SermonsRevampedPage = lazy(() => import("./pages/media/SermonsRevamped"));
 const AIToolsPage = lazy(() => import("./pages/media/AITools"));
-const LivestreamingPage = lazy(() => import("./pages/Livestreaming"));
+const LivestreamingPage = lazy(() => import("./pages/livestream/LivestreamAdmin"));
 const PublicSermonsPage = lazy(() => import("./pages/public/PublicSermons"));
 const PublicSermonDetailPage = lazy(() => import("./pages/public/PublicSermonDetail"));
 const MemberSermonsRevampedPage = lazy(() => import("./pages/member/MemberSermonsRevamped"));
@@ -537,8 +536,8 @@ const App = () => {
                 <Route path="/member/children" element={<Suspense fallback={<Fallback />}><MemberChildrenPage /></Suspense>} />
                 <Route path="/member/surveys" element={<Suspense fallback={<Fallback />}><MemberSurveysPage /></Suspense>} />
                 <Route path="/member/facility-booking" element={<Suspense fallback={<Fallback />}><MemberFacilityBookingPage /></Suspense>} />
-                <Route path="/member/livestreaming" element={<Suspense fallback={<Fallback />}><MemberLivestreamingPage /></Suspense>} />
-                <Route path="/member/watch-live" element={<Suspense fallback={<Fallback />}><MemberWatchLivePage /></Suspense>} />
+                <Route path="/member/livestreaming" element={<Suspense fallback={<Fallback />}><MemberLivePage /></Suspense>} />
+                <Route path="/member/watch-live" element={<Suspense fallback={<Fallback />}><MemberLivePage /></Suspense>} />
                 <Route path="/member/outreach" element={<Suspense fallback={<Fallback />}><MemberOutreachPage /></Suspense>} />
                 <Route path="/member/whatsapp" element={<Suspense fallback={<Fallback />}><MemberWhatsAppPage /></Suspense>} />
                 <Route path="/member/store" element={<Suspense fallback={<Fallback />}><MemberStore /></Suspense>} />

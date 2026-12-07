@@ -29,7 +29,7 @@ export const DEFERRED_PATHS: ReadonlyArray<[string, LaunchFeature]> = [
   ["/graphics-studio", "media"], ["/song-library", "media"],
   ["/church-media", "media"], ["/sermon-preparation", "media"], ["/sermons", "media"],
   ["/livestreaming", "livestream"], ["/settings/livestreaming", "livestream"],
-  ["/member/church-media", "media"], ["/member/sermons", "media"], ["/member/livestreaming", "livestream"],
+  ["/member/church-media", "media"], ["/member/sermons", "media"], ["/member/livestreaming", "livestream"], ["/member/watch-live", "livestream"],
 ];
 
 /** Server functions that belong to a deferred area (not deployed for launch). */
