@@ -177,7 +177,6 @@ const ADMIN_PATH_MODULE_MAP: ReadonlyArray<[string, AdminModuleKey]> = [
   ["/discipleship-resources", "resources_media"],
   ["/resources-store", "resources_media"],
   ["/reports", "reports_analytics"],
-  ["/ai-assistant", "reports_analytics"],
   ["/branches", "branches"],
 ];
 
