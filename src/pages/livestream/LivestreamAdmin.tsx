@@ -24,7 +24,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import { toUserFacingError } from "@/lib/userFacingError";
 import { EmbedPreview, LivestreamProviders, useLivestreamProviders } from "@/components/livestream/LivestreamProviders";
-import { embedUrl, groupStreams, PROVIDERS, STATUS_LABELS, streamLinkProblem, type LivestreamSchedule, type StreamProvider, type StreamStatus } from "@/lib/livestream";
+import { embedUrl, FormProblem, groupStreams, PROVIDERS, STATUS_LABELS, streamLinkProblem, type LivestreamSchedule, type StreamProvider, type StreamStatus } from "@/lib/livestream";
 
 const streamsKey = (t: string) => ["livestream-schedules", t];
 const statsKey = (t: string) => ["livestream-stats", t];
@@ -102,9 +102,9 @@ function StreamDialog({ tenantId, editing, onClose }: { tenantId: string; editin
 
   const save = useMutation({
     mutationFn: async () => {
-      if (!title.trim()) throw new Error("Please enter a stream title.");
-      if (problem) throw new Error(problem);
-      if (!start) throw new Error("Please choose the date and start time.");
+      if (!title.trim()) throw new FormProblem("Please enter a stream title.");
+      if (problem) throw new FormProblem(problem);
+      if (!start) throw new FormProblem("Please choose the date and start time.");
       const row = {
         title: title.trim().slice(0, 200), description: description.trim() || null,
         stream_provider: provider, stream_url: provider === "jitsi" ? null : url.trim(), jitsi_room: provider === "jitsi" ? url.trim() : null,
@@ -117,7 +117,7 @@ function StreamDialog({ tenantId, editing, onClose }: { tenantId: string; editin
       if (error) throw error;
     },
     onSuccess: () => { qc.invalidateQueries({ queryKey: streamsKey(tenantId) }); toast.success(editing ? "Stream updated" : "Stream scheduled"); onClose(); },
-    onError: (e: unknown) => toast.error(e instanceof Error && !("code" in (e as object)) ? e.message : toUserFacingError(e, "Could not save the stream")),
+    onError: (e: unknown) => toast.error(e instanceof FormProblem ? e.message : toUserFacingError(e, "Could not save the stream")),
   });
 
   return (
@@ -247,12 +247,12 @@ function RecordingDialog({ stream, onClose }: { stream: LivestreamSchedule; onCl
   const problem = url ? streamLinkProblem(provider, url) : null;
   const save = useMutation({
     mutationFn: async () => {
-      if (url && problem) throw new Error(problem);
+      if (url && problem) throw new FormProblem(problem);
       const { error } = await supabase.from("livestream_schedules").update({ recording_url: url.trim() || null } as never).eq("id", stream.id);
       if (error) throw error;
     },
     onSuccess: () => { qc.invalidateQueries({ queryKey: streamsKey(stream.tenant_id) }); toast.success(url ? "Recording saved" : "Recording removed"); onClose(); },
-    onError: (e: unknown) => toast.error(e instanceof Error && !("code" in (e as object)) ? e.message : toUserFacingError(e, "Could not save the recording")),
+    onError: (e: unknown) => toast.error(e instanceof FormProblem ? e.message : toUserFacingError(e, "Could not save the recording")),
   });
   return (
     <Dialog open onOpenChange={v => !v && onClose()}>

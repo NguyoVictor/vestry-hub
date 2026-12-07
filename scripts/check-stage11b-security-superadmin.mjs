@@ -17,7 +17,8 @@ const accessFn = read('supabase/functions/get-security-access-log/index.ts');
 const platformFn = read('supabase/functions/platform-admin-overview/index.ts');
 
 check('tenant security access log is server-authorized', security.includes('functions.invoke("get-security-access-log"') && accessFn.includes('authorizeTenantActor'));
-check('active session endpoint authorizes tenant actor', sessionsFn.includes('authorizeTenantActor(req, service, String(tenant_id))'));
+// Admin-only since the 20 Nov roles work: the role list is an extra argument.
+check('active session endpoint authorizes tenant actor', /authorizeTenantActor\(req, service, String\(tenant_id\)(?:, \[[^\]]*\])?\)/.test(sessionsFn));
 check('security export is functional', security.includes('const exportLogs = () =>') && security.includes('download = `security-log-'));
 check('tenant security centre excludes platform sentry telemetry', !security.includes('<SentryMonitor') && !security.includes('<PostHogDashboard'));
 check('sentry endpoint requires platform super admin', sentryFn.includes('is_super_admin') && sentryFn.includes('status !== "active"'));

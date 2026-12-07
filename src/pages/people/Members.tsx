@@ -479,7 +479,7 @@ const Members = () => {
                     setSendingWelcome("email");
                     const { data, error } = await supabase.functions.invoke("send-member-welcome", { body: { memberId: welcomeDialog.memberId, tenantId: welcomeDialog.tenantId, channel: "email" } });
                     setSendingWelcome(null);
-                    if (error) toast.error(error.message && !/non-2xx/.test(error.message) ? error.message : "Failed to send email");
+                    if (error) toast.error(toUserFacingError(error, "Failed to send email"));
                     else if (data?.no_provider) toast.info(`Share code manually: ${data.details?.churchCode}`);
                     else toast.success("Welcome email sent!");
                   }}>
@@ -490,7 +490,7 @@ const Members = () => {
                     setSendingWelcome("sms");
                     const { data, error } = await supabase.functions.invoke("send-member-welcome", { body: { memberId: welcomeDialog.memberId, tenantId: welcomeDialog.tenantId, channel: "sms" } });
                     setSendingWelcome(null);
-                    if (error) toast.error(error.message && !/non-2xx/.test(error.message) ? error.message : "Failed to send SMS");
+                    if (error) toast.error(toUserFacingError(error, "Failed to send SMS"));
                     else if (data?.no_provider) toast.info("SMS not configured.");
                     else toast.success("Welcome SMS sent!");
                   }}>

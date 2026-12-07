@@ -2,6 +2,9 @@
 // Streams are embedded from their public links; no provider secrets are stored or
 // sent to the browser.
 
+/** A message written for the user (form validation); safe to show as-is. */
+export class FormProblem extends Error {}
+
 export type StreamProvider = "youtube" | "facebook" | "jitsi" | "custom";
 export type StreamStatus = "scheduled" | "live" | "completed" | "cancelled";
 

@@ -15,7 +15,7 @@ import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle, DialogD
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import { toUserFacingError } from "@/lib/userFacingError";
-import { embedUrl, PROVIDERS, streamLinkProblem, type LivestreamConfig, type StreamProvider } from "@/lib/livestream";
+import { embedUrl, FormProblem, PROVIDERS, streamLinkProblem, type LivestreamConfig, type StreamProvider } from "@/lib/livestream";
 
 export const providersQueryKey = (tenantId: string) => ["livestream-configs", tenantId];
 
@@ -54,9 +54,9 @@ function ProviderDialog({ tenantId, editing, onClose }: { tenantId: string; edit
 
   const save = useMutation({
     mutationFn: async () => {
-      if (!name.trim()) throw new Error("Please give the provider a name.");
-      if (problem) throw new Error(problem);
-      if (subscribeUrl && !/^https:\/\//.test(subscribeUrl)) throw new Error("The follow link must start with https://");
+      if (!name.trim()) throw new FormProblem("Please give the provider a name.");
+      if (problem) throw new FormProblem(problem);
+      if (subscribeUrl && !/^https:\/\//.test(subscribeUrl)) throw new FormProblem("The follow link must start with https://");
       const row = {
         name: name.trim(), platform_type: type, platform_url: url.trim(), embed_url: preview,
         subscribe_url: subscribeUrl.trim() || null,
@@ -69,7 +69,7 @@ function ProviderDialog({ tenantId, editing, onClose }: { tenantId: string; edit
       if (error) throw error;
     },
     onSuccess: () => { qc.invalidateQueries({ queryKey: providersQueryKey(tenantId) }); toast.success(editing ? "Provider updated" : "Provider saved"); onClose(); },
-    onError: (e: unknown) => toast.error(e instanceof Error && !("code" in (e as object)) ? e.message : toUserFacingError(e, "Could not save the provider")),
+    onError: (e: unknown) => toast.error(e instanceof FormProblem ? e.message : toUserFacingError(e, "Could not save the provider")),
   });
 
   return (

@@ -21,7 +21,7 @@ import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
 import { toUserFacingError } from "@/lib/userFacingError";
 import { EmbedPreview } from "@/components/livestream/LivestreamProviders";
-import { embedUrl, groupStreams, type LivestreamConfig, type LivestreamSchedule, type StreamProvider } from "@/lib/livestream";
+import { embedUrl, FormProblem, groupStreams, type LivestreamConfig, type LivestreamSchedule, type StreamProvider } from "@/lib/livestream";
 
 type ChatMessage = { id: string; author_name: string; member_id: string | null; body: string; created_at: string };
 
@@ -93,12 +93,12 @@ function PrayerForm({ stream }: { stream: LivestreamSchedule }) {
   const send = useMutation({
     mutationFn: async () => {
       const t = text.trim();
-      if (t.length < 3) throw new Error("Please write your prayer request.");
+      if (t.length < 3) throw new FormProblem("Please write your prayer request.");
       const { error } = await supabase.rpc("livestream_submit_prayer" as never, { p_schedule_id: stream.id, p_text: t.slice(0, 2000), p_private: isPrivate } as never);
       if (error) throw error;
     },
     onSuccess: () => { setText(""); setIsPrivate(false); toast.success("Prayer request sent to the church"); },
-    onError: (e: unknown) => toast.error(e instanceof Error && !("code" in (e as object)) ? e.message : toUserFacingError(e, "Your prayer request was not sent")),
+    onError: (e: unknown) => toast.error(e instanceof FormProblem ? e.message : toUserFacingError(e, "Your prayer request was not sent")),
   });
   return (
     <form className="space-y-2 rounded-xl border bg-white p-4" onSubmit={e => { e.preventDefault(); send.mutate(); }} data-testid="prayer-form">

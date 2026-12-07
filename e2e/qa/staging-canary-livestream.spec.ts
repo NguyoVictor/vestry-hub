@@ -7,22 +7,53 @@
  * test because they need an emailed member sign-in code.
  */
 import { expect, test, type Page } from '@playwright/test';
-import { CANARY_TAG, signIn, watch } from './staging-canary-helpers';
+import { CANARY_TAG, scopeBypassToPreview, signIn, watch } from './staging-canary-helpers';
 
 test.describe.configure({ mode: 'serial' });
-const settle = (p: Page) => p.waitForLoadState('networkidle', { timeout: 15_000 }).catch(() => {});
+// The Preview bypass header goes to the Preview only (YouTube and Google Fonts refuse it).
+test.use({ extraHTTPHeaders: {} });
+test.beforeEach(async ({ page }) => { await scopeBypassToPreview(page); });
+// The page polls, so the network rarely goes idle: wait for the page heading instead.
+const settle = async (p: Page) => { await p.waitForLoadState('domcontentloaded'); await p.getByRole('heading', { level: 1 }).last().waitFor().catch(() => {}); };
 const toast = (p: Page, text: string | RegExp) => p.locator('[data-sonner-toast]').filter({ hasText: text }).first();
 const VIDEO = 'https://www.youtube.com/watch?v=aqz-KE-bpKQ';
 
+// Removes QA-CANARY streams/providers left by an interrupted earlier run (through the UI).
+async function removeLeftovers(page: Page) {
+  await expect(page.getByRole('heading', { name: 'Upcoming', exact: true })).toBeVisible();
+  for (;;) {
+    const del = page.getByTestId('stream-row').filter({ hasText: 'QA-CANARY' }).getByRole('button', { name: /^Delete QA-CANARY/ }).first();
+    if (!(await del.count())) break;
+    await del.click();
+    await page.getByRole('alertdialog').getByRole('button', { name: 'Delete stream' }).click();
+    await expect(toast(page, 'Stream deleted')).toBeVisible();
+    await page.locator('[data-sonner-toast]').first().waitFor({ state: 'detached' }).catch(() => {});
+  }
+  await page.getByRole('tab', { name: 'Providers' }).click();
+  await expect(page.getByTestId('livestream-providers').getByText(/Streaming providers/)).toBeVisible();
+  await page.getByTestId('livestream-providers').locator('.animate-pulse').waitFor({ state: 'detached' }).catch(() => {});
+  for (;;) {
+    const rm = page.getByRole('button', { name: /^Remove QA-CANARY/ }).first();
+    if (!(await rm.count())) break;
+    await rm.click();
+    await page.getByRole('alertdialog').getByRole('button', { name: 'Remove provider' }).click();
+    await expect(toast(page, 'Provider removed')).toBeVisible();
+    await page.locator('[data-sonner-toast]').first().waitFor({ state: 'detached' }).catch(() => {});
+  }
+  await page.getByRole('tab', { name: 'Streams' }).click();
+}
+
 test('F16: provider, schedule, go live, chat moderation, end, recording, clean up', async ({ page }) => {
+  test.setTimeout(300_000);
   const w = watch(page);
   const provider = `${CANARY_TAG} channel`;
   const title = `${CANARY_TAG} stream`;
   await signIn(page, 'A_ADMIN');
   await page.goto('/livestreaming');
   await settle(page);
-  await expect(page.getByRole('heading', { name: 'Livestreaming' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Livestreaming', exact: true })).toBeVisible();
   await expect(page.getByText('next iteration')).toHaveCount(0);
+  await removeLeftovers(page);
 
   // Provider
   await page.getByRole('tab', { name: 'Providers' }).click();
