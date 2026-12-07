@@ -7,7 +7,7 @@ Vercel Production settings; each needs the user's explicit go-ahead.**
 
 Legend: ⬜ open · 🔶 in progress · ✅ done (with evidence) · 🔒 needs user decision/approval
 
-_Last updated: 2026-12-05 (media storage rules, Media permission, media pages; §25)._
+_Last updated: 2026-12-07 (member media + sermon engagement, AI functions locked down; §25)._
 
 ## A. Release mapping & environments (blocks Gate A)
 | # | Item | Status | Notes |
@@ -52,7 +52,7 @@ _Last updated: 2026-12-05 (media storage rules, Media permission, media pages; �
 | D3 | Rate limiting / abuse control on public `member-register` and `member-otp-request` | ⬜ Phase 6 | |
 | D4 | Production function set = exactly the reviewed launch list (`src/test/p1/launchScope.test.ts` DEPLOYED_REVIEWED, 15 functions); deferred-area functions must NOT be deployed; Production build without VITE_FEATURE_* flags | ⬜ Gate B | |
 | D5 | Supabase plan for Production supports leaked-password protection (Pro) → enable it | ⬜ Gate B | Not available on free staging. |
-| D6 | Re-enabling a deferred area (email/SMS/push/AI/media/livestream) = review + deploy its functions, set provider secrets in function secrets, then set VITE_FEATURE_<AREA>=true | ⬜ post-launch | |
+| D6 | Re-enabling a deferred area (email/SMS/push/AI/media/livestream) = review + deploy its functions, set provider secrets in function secrets, then set VITE_FEATURE_<AREA>=true | ⬜ post-launch | **7 Dec AI:** the six AI functions now share `_shared/ai.ts` (staff of the church, Pro-only metering, no browser-chosen model); reviewed and deployed on staging only (RECOVERY_STATUS §25 A1). Production: deploy those six + `GROQ_API_KEY` (or the chosen provider) together with `VITE_FEATURE_AI=true`. **Media:** migration `20261207090000` (sermon reactions/views) also needed; pre-flight check 65. |
 
 ## G. Payments (user decision 2026-11-20: IntaSend)
 | # | Item | Status | Notes |

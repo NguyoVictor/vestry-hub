@@ -1,108 +1,38 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
+import { createClient } from "jsr:@supabase/supabase-js@2";
+import { aiCors, aiErrorResponse, aiJson, AiError, beginAiRequest, chatCompletion, failAiRequest, transcribe, type AiRequest } from "../_shared/ai.ts";
 
-const corsHeaders = {
-  "Access-Control-Allow-Origin": "*",
-  "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
-};
+// Sermon audio -> transcript (+ optional formatted notes). Was open to anyone and
+// not counted; now staff of the church only, one AI request per call.
+const MAX_BYTES = 25 * 1024 * 1024; // provider limit
 
 Deno.serve(async (req: Request) => {
-  if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
+  if (req.method === "OPTIONS") return new Response("ok", { headers: aiCors });
+  if (req.method !== "POST") return aiJson({ error: "method_not_allowed" }, 405);
 
+  const service = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, { auth: { autoRefreshToken: false, persistSession: false } });
+  let request: AiRequest | null = null;
   try {
-    const formData = await req.formData();
-    const audioFile = formData.get("file") as File;
-    const formatPrompt = formData.get("formatPrompt") as string | null;
+    const form = await req.formData().catch(() => null);
+    const audio = form?.get("file");
+    if (!(audio instanceof File)) throw new AiError("file_required", 400);
+    if (audio.size > MAX_BYTES) throw new AiError("file_too_large", 413, "Audio files can be up to 25 MB.");
+    const formatPrompt = form?.get("formatPrompt");
+    request = await beginAiRequest(req, service, form?.get("tenantId"), "transcribe-audio");
 
-    if (!audioFile) {
-      return new Response(JSON.stringify({ error: "Audio file is required" }), {
-        status: 400,
-        headers: { ...corsHeaders, "Content-Type": "application/json" },
-      });
-    }
+    const transcript = (await transcribe(audio)).trim();
+    if (!transcript) throw new AiError("empty_transcription", 422, "No speech was found in this recording.");
 
-    const groqKey = Deno.env.get("GROQ_API_KEY");
-    if (!groqKey) {
-      return new Response(JSON.stringify({ error: "GROQ_API_KEY not configured" }), {
-        status: 500,
-        headers: { ...corsHeaders, "Content-Type": "application/json" },
-      });
-    }
-
-    // Step 1: Transcribe with Whisper
-    const transcribeFormData = new FormData();
-    transcribeFormData.append("file", audioFile);
-    transcribeFormData.append("model", "whisper-large-v3");
-    transcribeFormData.append("response_format", "text");
-
-    const transcribeResponse = await fetch("https://api.groq.com/openai/v1/audio/transcriptions", {
-      method: "POST",
-      headers: {
-        "Authorization": `Bearer ${groqKey}`,
-      },
-      body: transcribeFormData,
-    });
-
-    if (!transcribeResponse.ok) {
-      const errText = await transcribeResponse.text();
-      return new Response(
-        JSON.stringify({ error: `Transcription failed: ${transcribeResponse.status}`, detail: errText }),
-        {
-          status: transcribeResponse.status,
-          headers: { ...corsHeaders, "Content-Type": "application/json" },
-        }
-      );
-    }
-
-    const transcript = await transcribeResponse.text();
-
-    if (!transcript.trim()) {
-      return new Response(JSON.stringify({ error: "Empty transcription" }), {
-        status: 400,
-        headers: { ...corsHeaders, "Content-Type": "application/json" },
-      });
-    }
-
-    // Step 2: Format transcript if formatPrompt is provided
     let formattedNotes = transcript;
-    if (formatPrompt) {
-      const formatResponse = await fetch("https://api.groq.com/openai/v1/chat/completions", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          "Authorization": `Bearer ${groqKey}`,
-        },
-        body: JSON.stringify({
-          model: "llama-3.3-70b-versatile",
-          messages: [
-            {
-              role: "system",
-              content: "You are a sermon notes formatter. You take raw speech transcripts and format them into clean, structured sermon notes.",
-            },
-            {
-              role: "user",
-              content: `${formatPrompt}\n\nRaw transcript:\n${transcript}`,
-            },
-          ],
-        }),
-      });
-
-      if (formatResponse.ok) {
-        const formatData = await formatResponse.json();
-        formattedNotes = formatData.choices?.[0]?.message?.content || transcript;
-      }
+    if (typeof formatPrompt === "string" && formatPrompt.trim()) {
+      formattedNotes = await chatCompletion([
+        { role: "system", content: "You are a sermon notes formatter. You take raw speech transcripts and format them into clean, structured sermon notes." },
+        { role: "user", content: `${formatPrompt.slice(0, 4000)}\n\nRaw transcript:\n${transcript}` },
+      ]).catch(() => transcript);
     }
-
-    return new Response(
-      JSON.stringify({ transcript, formattedNotes }),
-      {
-        status: 200,
-        headers: { ...corsHeaders, "Content-Type": "application/json" },
-      }
-    );
-  } catch (err: any) {
-    return new Response(JSON.stringify({ error: err.message || "Internal error" }), {
-      status: 500,
-      headers: { ...corsHeaders, "Content-Type": "application/json" },
-    });
+    return aiJson({ transcript, formattedNotes });
+  } catch (err) {
+    await failAiRequest(service, request);
+    return aiErrorResponse("transcribe-audio", err);
   }
 });

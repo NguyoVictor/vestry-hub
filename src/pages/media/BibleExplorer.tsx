@@ -20,6 +20,7 @@ import {
   Sparkles, Loader2, Users,
 } from "lucide-react";
 import { toast } from "sonner";
+import { aiErrorText } from "@/lib/aiErrors";
 import { format } from "date-fns";
 
 // ── Local Bible Service (replaces api.bible) ─────────────────────────────────
@@ -648,13 +649,12 @@ Keep it conversational, warm, and under 150 words.`;
       const { data, error } = await supabase.functions.invoke("generate-ai-content", {
         body: {
           prompt,
-          model: "llama-3.3-70b-versatile",
           tenant_id: church.tenantId || undefined,
         },
       });
       if (error) throw error;
       setInsight(data?.content || "");
-    } catch { toast.error("Could not generate insights. Try again."); }
+    } catch (err) { toast.error(aiErrorText(err, "Could not generate insights. Try again.")); }
     finally { setInsightLoading(false); }
   };
 

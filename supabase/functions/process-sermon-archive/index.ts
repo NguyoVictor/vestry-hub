@@ -1,10 +1,6 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "jsr:@supabase/supabase-js@2";
-
-const corsHeaders = {
-  "Access-Control-Allow-Origin": "*",
-  "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
-};
+import { aiCors, aiErrorResponse, aiJson, AiError, beginAiRequest, chatCompletion, failAiRequest, requireSignedIn, type AiRequest } from "../_shared/ai.ts";
 
 // ── Text extraction ───────────────────────────────────────────────────────────
 
@@ -95,18 +91,15 @@ async function extractText(fileUrl: string, mimeType: string, fileName: string):
   return await res.text();
 }
 
-// ── Summarise with Groq ───────────────────────────────────────────────────────
+// ── Summarise ─────────────────────────────────────────────────────────────────
 
-async function summariseWithGroq(text: string, title: string, groqKey: string): Promise<string> {
-  // Truncate to ~8000 chars to stay within token limits
-  const truncated = text.slice(0, 8000);
-
-  const prompt = `You are analysing a sermon or teaching document to extract key information about a church's doctrine, message tone, and delivery style.
+function summaryPrompt(text: string, title: string): string {
+  return `You are analysing a sermon or teaching document to extract key information about a church's doctrine, message tone, and delivery style.
 
 Document Title: "${title}"
 
 Document Content:
-${truncated}
+${text.slice(0, 8000)}
 
 Please extract and summarise:
 1. The main theological themes and doctrines taught
@@ -116,113 +109,58 @@ Please extract and summarise:
 5. The church's apparent values and beliefs
 
 Keep the summary concise (300-500 words) and focused on what would help an AI generate sermons in this church's voice.`;
-
-  const res = await fetch("https://api.groq.com/openai/v1/chat/completions", {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      "Authorization": `Bearer ${groqKey}`,
-    },
-    body: JSON.stringify({
-      model: "llama-3.3-70b-versatile",
-      messages: [{ role: "user", content: prompt }],
-    }),
-  });
-
-  if (!res.ok) throw new Error(`Groq summarisation error: ${res.status}`);
-  const data = await res.json();
-  return data.choices?.[0]?.message?.content || truncated;
 }
 
 // ── Handler ───────────────────────────────────────────────────────────────────
+// Before 7 Dec anyone could call this with any archive id (no sign-in) and it ran
+// with full rights. Now the caller must be staff of the church that owns the
+// archive, and each run counts as one AI request.
 
 Deno.serve(async (req: Request) => {
-  if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
+  if (req.method === "OPTIONS") return new Response("ok", { headers: aiCors });
+  if (req.method !== "POST") return aiJson({ error: "method_not_allowed" }, 405);
 
+  const service = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, { auth: { autoRefreshToken: false, persistSession: false } });
+  let request: AiRequest | null = null;
+  let archiveId = "";
   try {
-    const { archiveId } = await req.json();
-    if (!archiveId) {
-      return new Response(JSON.stringify({ error: "archiveId is required" }), {
-        status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" },
-      });
-    }
+    const body = await req.json().catch(() => ({}));
+    archiveId = typeof body.archiveId === "string" ? body.archiveId : "";
+    if (!archiveId) throw new AiError("archive_required", 400);
+    await requireSignedIn(req, service);
 
-    const supabase = createClient(
-      Deno.env.get("SUPABASE_URL")!,
-      Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!
-    );
+    const { data: archive } = await service.from("sermon_archives").select("*").eq("id", archiveId).maybeSingle();
+    // Same reply for "missing" and "another church's" so ids cannot be probed.
+    if (!archive) throw new AiError("forbidden", 403);
+    request = await beginAiRequest(req, service, String(archive.tenant_id), "process-sermon-archive");
 
-    const groqKey = Deno.env.get("GROQ_API_KEY");
-    if (!groqKey) throw new Error("GROQ_API_KEY not configured");
+    const path = String(archive.storage_path || archive.file_url || "");
+    if (!path.startsWith(`${archive.tenant_id}/`)) throw new AiError("forbidden", 403);
+    const { data: signed } = await service.storage.from("sermon-archives").createSignedUrl(path, 300);
+    if (!signed?.signedUrl) throw new AiError("file_missing", 404, "The archive file could not be found.");
 
-    // Fetch the archive record
-    const { data: archive, error: fetchErr } = await supabase
-      .from("sermon_archives")
-      .select("*")
-      .eq("id", archiveId)
-      .single();
-
-    if (fetchErr || !archive) {
-      return new Response(JSON.stringify({ error: "Archive not found" }), {
-        status: 404, headers: { ...corsHeaders, "Content-Type": "application/json" },
-      });
-    }
-
-    // Mark as processing
-    await supabase
-      .from("sermon_archives")
-      .update({ status: "pending" })
-      .eq("id", archiveId);
-
-    // Get a signed URL for the file (bucket is private)
-    const { data: signedData, error: signedErr } = await supabase.storage
-      .from("sermon-archives")
-      .createSignedUrl(archive.storage_path || archive.file_url, 300);
-
-    if (signedErr || !signedData?.signedUrl) {
-      throw new Error("Could not generate signed URL for file");
-    }
-
-    const rawText = await extractText(
-      signedData.signedUrl,
-      archive.file_name?.split(".").pop()?.toLowerCase() === "pdf" ? "application/pdf"
-        : archive.file_name?.split(".").pop()?.toLowerCase() === "docx" ? "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
-        : "text/plain",
-      archive.file_name || "document.txt"
-    );
-
+    const ext = String(archive.file_name ?? "").split(".").pop()?.toLowerCase();
+    const mime = ext === "pdf" ? "application/pdf"
+      : ext === "docx" ? "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+      : "text/plain";
+    const rawText = await extractText(signed.signedUrl, mime, archive.file_name || "document.txt");
     if (!rawText || rawText.trim().length < 20) {
-      await supabase
-        .from("sermon_archives")
-        .update({ status: "failed", extracted_text: "Could not extract readable text from this file." })
-        .eq("id", archiveId);
-      return new Response(JSON.stringify({ error: "Could not extract text" }), {
-        status: 422, headers: { ...corsHeaders, "Content-Type": "application/json" },
-      });
+      await service.from("sermon_archives").update({ status: "failed", extracted_text: "Could not extract readable text from this file.", updated_at: new Date().toISOString() }).eq("id", archiveId);
+      throw new AiError("no_text", 422, "Could not read text from this file. Try a TXT or DOCX file.");
     }
 
-    // Summarise with Groq so we have a clean, useful context snippet
-    const summary = await summariseWithGroq(rawText, archive.title, groqKey);
-
-    // Save extracted text and mark as processed
-    const { error: updateErr } = await supabase
+    const summary = await chatCompletion([{ role: "user", content: summaryPrompt(rawText, String(archive.title ?? "")) }], { maxTokens: 1200 });
+    const { error: updateErr } = await service
       .from("sermon_archives")
-      .update({
-        extracted_text: summary,
-        status: "processed",
-        updated_at: new Date().toISOString(),
-      })
+      .update({ extracted_text: summary, status: "processed", updated_at: new Date().toISOString() })
       .eq("id", archiveId);
-
     if (updateErr) throw updateErr;
-
-    return new Response(JSON.stringify({ success: true, summary }), {
-      status: 200, headers: { ...corsHeaders, "Content-Type": "application/json" },
-    });
-
-  } catch (err: any) {
-    return new Response(JSON.stringify({ error: err.message || "Processing failed" }), {
-      status: 500, headers: { ...corsHeaders, "Content-Type": "application/json" },
-    });
+    return aiJson({ success: true, summary });
+  } catch (err) {
+    await failAiRequest(service, request);
+    if (request && archiveId && !(err instanceof AiError && err.code === "no_text")) {
+      await service.from("sermon_archives").update({ status: "failed", updated_at: new Date().toISOString() }).eq("id", archiveId);
+    }
+    return aiErrorResponse("process-sermon-archive", err);
   }
 });

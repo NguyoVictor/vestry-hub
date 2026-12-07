@@ -729,6 +729,43 @@ Tests: rolled-back staging transaction 21/21; P1 178/178; P2 57/57; typecheck 40
 - **Housekeeping:** 6 storage files from the 20 Nov canaries remain (`incident-attachments`, `asset-images`, `facility-images`, named `qa-canary-own-*`). Remove them through the Storage API in a later cleanup.
 - **Still open in media:** member portal sermons and albums pages; Sermon Preparation and sermon archives; Graphics Studio (needs Canva keys); livestream (Finding 16).
 
+### M4 Member media and sermon engagement (7 Dec 2026, commit `6b50450`)
+- **Migration `20261207090000_sermon_engagement_rules.sql`** (applied on staging with `db push`; dry run listed only this file):
+  - **Reactions:** two rules applied to everyone, signed-out visitors included. "Anyone can view reactions" (`USING (true)`) exposed every church's reactions, and members could react on unpublished sermons. Now members of that church and staff with Media read access can read them; only the member themself can add or remove one, and only on a published sermon of their church. Members could not remove their own reaction from a portal session before; now they can.
+  - **Views:** `sermon_views` had row security and no rules, so no view was ever recorded. The counter trigger also ran with the visitor's rights, so `view_count` never moved. Now a view of a published sermon is recorded (by a visitor, or by the member themself), staff with Media read access can read views, and the counter runs as owner.
+- **Member portal:**
+  - Album covers never showed: the page read `cover_url`, but the column is `cover_photo_url`.
+  - Album queries now report errors; album detail is limited to the member's own church.
+  - Bookmarks and notes no longer show success when saving fails.
+- **Tests:**
+  - Rolled-back transaction 18/18, run as the real Church A portal member, Church B admin, Church A staff and admin, and a signed-out visitor. A before-run without the migration confirmed the holes.
+  - Canary `staging-canary-sermon-engagement.spec.ts` 1/1: a visitor's view is recorded (201) and counted; Church B sees no views or reactions; the admin's Sermons page loads cleanly; the QA sermon is deleted. The DB afterwards shows 0 QA sermons, views and reactions.
+  - P2 72/72; P1 178/178; typecheck 74 (ratchet lowered); build OK; pre-flight 352/40 (check 65 added).
+- **Not browser-tested yet:** the member-side screens themselves (bookmark, react, notes, albums). Member sign-in needs an emailed code; this needs a short session with the user.
+
+### A1 AI functions locked down (7 Dec 2026)
+- **Found:** before any AI key is set, every AI function except `generate-ai-content` had to be locked down. None was deployed, so nothing was exposed.
+  - `generate-ai-email` and `transcribe-audio`: no sign-in, no metering.
+  - `generate-sermon`: trusted the church id in the request, and checked the allowance and counted usage in two separate steps.
+  - `generate-quiz`: no sign-in; could download any file in `quiz-documents` with full rights, including another church's.
+  - `process-sermon-archive`: no sign-in; would process any archive id.
+  - `generate-ai-content`: let the browser choose the model.
+- **Fix:** new `supabase/functions/_shared/ai.ts`, used by all six:
+  - the caller must be active staff of that church (the service key is not an AI caller);
+  - the AI key is checked before anything is counted;
+  - usage goes through `reserve_ai_request`: Pro only, subscription usable, allowance plus top-ups, 10 a minute a person;
+  - the credit is released if the call fails;
+  - the model is fixed on the server, and the provider is called in this one file only.
+  - Quiz files must be in the caller's church folder; archives must belong to the caller's church.
+  - Callers now send the church id. New `src/lib/aiErrors.ts` turns the codes into plain messages ("AI is part of the Pro plan", allowance used, renew, slow down).
+- **Deployed to staging only** (all six v1/v2, `verify_jwt` on). Staging has no AI key. For Production, the deferred-function rule D4 still applies: deploy only when AI is switched on.
+- **Tests:**
+  - Canary `staging-canary-ai-guard.spec.ts` 3/3: no sign-in is refused (401) by all six; Church B admin naming Church A is refused (403) by all five that take a church id; Church A admin passes sign-in and gets "AI is not set up yet" (503); another church's quiz file path, a `..` path, and an unknown archive id are refused (403).
+  - `tenant_subscriptions.ai_used` total and `private.ai_request_usage` count were 0 before and after: nothing was counted.
+  - P2 77/77 (new `aiFunctions.node.test.mjs`, 5 checks); stage11c 15/15 (AI checks now read the shared module); P1 178/178; typecheck 74; build OK; secrets guard passed.
+- **Known, older failures:** contract scripts stage8 ("member session validates tenant"), stage10 (raw error text in FacilityBooking/Members) and stage11b (get-active-sessions check) also fail on the previous commit `6b50450`, in files this work did not touch. Queued for review.
+- **Still open for AI:** the provider decision (Groq, OpenAI or Anthropic; only `_shared/ai.ts` changes), the key, the O5 assistant (read-only lookups as the signed-in user), and Sermon Preparation end-to-end once a key exists.
+
 ## Security observations queued for later phases
 - `public.tenants` stores provider credentials (`daraja_consumer_secret`, `at_api_key`, `whatsapp_access_token`, …) in ordinary columns → Phase 5 RLS/column-privilege review.
 

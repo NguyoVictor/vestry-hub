@@ -3,6 +3,7 @@ import { useNavigate, useSearchParams } from "react-router-dom";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { useChurch } from "@/contexts/ChurchContext";
+import { aiErrorText } from "@/lib/aiErrors";
 import { TABLES } from "@/lib/schema";
 import { toast } from "sonner";
 import { usePermissions } from '@/hooks/usePermissions';
@@ -74,7 +75,7 @@ function AIDraftModal({
     setGenerating(true);
     try {
       const { data, error } = await supabase.functions.invoke("generate-ai-email", {
-        body: { email_type: emailType, church_name: churchName, recipient_name: recipientName || undefined, additional_context: context || undefined },
+        body: { email_type: emailType, church_name: churchName, recipient_name: recipientName || undefined, additional_context: context || undefined, tenant_id: tenantId },
       });
       if (error) throw error;
       const generatedBody: string = data?.body ?? "";
@@ -82,8 +83,8 @@ function AIDraftModal({
       onGenerated(suggestedSubject, generatedBody);
       toast.success("✨ AI draft generated. Review and edit before sending.");
       onClose();
-    } catch {
-      toast.error("Failed to generate draft. Please try again.");
+    } catch (err) {
+      toast.error(aiErrorText(err, "Failed to generate draft. Please try again."));
     } finally {
       setGenerating(false);
     }

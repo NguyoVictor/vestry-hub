@@ -24,6 +24,7 @@ import { showPaywallToast } from "@/components/PaywallToast";
 import { supabase } from "@/integrations/supabase/client";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
+import { aiErrorText } from "@/lib/aiErrors";
 import { format } from "date-fns";
 import { TABLES } from "@/lib/schema";
 import { toUserFacingError } from "@/lib/userFacingError";
@@ -102,15 +103,16 @@ function ComposeDialog({ open, onClose, tenantId, userId, onSuccess, hasSermonAi
       const { data, error } = await supabase.functions.invoke("generate-sermon", {
         body: { type, style, theme, scripture, audience, duration, draftNotes, instructions, tenantId },
       });
-      if (error || data?.error) throw new Error(data?.error || error?.message);
-      const content: string = data.content;
+      if (error) throw error;
+      const content: string = data?.content ?? "";
+      if (!content.trim()) throw new Error("ai_empty");
       setGeneratedContent(content);
       const titleMatch = content.match(/\*\*TITLE:\*\*\s*(.+)/);
       setGeneratedTitle(titleMatch ? titleMatch[1].trim() : theme || `${style} ${type === "sermon" ? "Sermon" : "Bible Study"}`);
       setTab("preview");
       toast.success("Content generated successfully!");
-    } catch {
-      toast.error("Generation failed — please try again in a moment");
+    } catch (err) {
+      toast.error(aiErrorText(err, "Generation failed — please try again in a moment"));
     } finally {
       setGenerating(false);
     }

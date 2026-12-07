@@ -1,10 +1,6 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "jsr:@supabase/supabase-js@2";
-
-const corsHeaders = {
-  "Access-Control-Allow-Origin": "*",
-  "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
-};
+import { aiCors, aiErrorResponse, aiJson, beginAiRequest, chatCompletion, failAiRequest, type AiRequest } from "../_shared/ai.ts";
 
 // ── Style instructions ────────────────────────────────────────────────────────
 
@@ -158,139 +154,53 @@ PREACHER'S NOTES:
 }
 
 // ── Handler ───────────────────────────────────────────────────────────────────
+// Staff of the church only. Before 7 Dec this trusted the tenantId in the body,
+// had no sign-in check, checked the allowance and counted usage in two separate
+// steps (racy), and skipped both when no tenantId was sent.
 
 Deno.serve(async (req: Request) => {
-  if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
+  if (req.method === "OPTIONS") return new Response("ok", { headers: aiCors });
+  if (req.method !== "POST") return aiJson({ error: "method_not_allowed" }, 405);
 
+  const service = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, { auth: { autoRefreshToken: false, persistSession: false } });
+  let request: AiRequest | null = null;
   try {
-    const params = await req.json();
+    const params = await req.json().catch(() => ({}));
+    request = await beginAiRequest(req, service, params.tenantId, "generate-sermon");
+    const clip = (v: unknown, n: number, d = "") => (typeof v === "string" && v.trim() ? v.slice(0, n) : d);
 
-    // Check AI usage limits if tenantId is provided
-    if (params.tenantId) {
-      const supabase = createClient(
-        Deno.env.get("SUPABASE_URL")!,
-        Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!,
-        { auth: { autoRefreshToken: false, persistSession: false } }
-      );
-
-      const { data: subscription } = await supabase
-        .from("tenant_subscriptions")
-        .select("ai_credits, ai_addons, ai_used")
-        .eq("tenant_id", params.tenantId)
-        .maybeSingle();
-
-      if (subscription) {
-        const aiLimit = (subscription.ai_credits || 0) + (subscription.ai_addons || 0);
-        const aiUsed = subscription.ai_used || 0;
-        
-        if (aiUsed >= aiLimit) {
-          return new Response(JSON.stringify({ 
-            error: "AI credit limit reached. Top up to continue.",
-            limit_reached: true 
-          }), {
-            status: 402,
-            headers: { ...corsHeaders, "Content-Type": "application/json" },
-          });
-        }
-      }
-    }
-
-    const groqKey = Deno.env.get("GROQ_API_KEY");
-    if (!groqKey) {
-      return new Response(JSON.stringify({ error: "GROQ_API_KEY not configured" }), {
-        status: 500, headers: { ...corsHeaders, "Content-Type": "application/json" },
-      });
-    }
-
-    // Fetch processed sermon archives for this tenant to inject as church context
+    // The church's own processed archives give the AI its voice (same church only).
     let churchContext = "";
-    if (params.tenantId) {
-      const supabase = createClient(
-        Deno.env.get("SUPABASE_URL")!,
-        Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!
-      );
-      const { data: archives } = await supabase
-        .from("sermon_archives")
-        .select("title, category, extracted_text")
-        .eq("tenant_id", params.tenantId)
-        .eq("status", "processed")
-        .not("extracted_text", "is", null)
-        .limit(5); // Use up to 5 archives to stay within token limits
-
-      if (archives && archives.length > 0) {
-        churchContext = archives
-          .map((a: any) => `[Archive: ${a.title} — Category: ${a.category}]\n${a.extracted_text}`)
-          .join("\n\n---\n\n")
-          .slice(0, 6000); // Cap at 6000 chars to leave room for the prompt
-      }
+    const { data: archives } = await service
+      .from("sermon_archives")
+      .select("title, category, extracted_text")
+      .eq("tenant_id", params.tenantId)
+      .eq("status", "processed")
+      .not("extracted_text", "is", null)
+      .limit(5);
+    if (archives && archives.length > 0) {
+      churchContext = archives
+        .map((a: { title: string; category: string; extracted_text: string }) => `[Archive: ${a.title} — Category: ${a.category}]\n${a.extracted_text}`)
+        .join("\n\n---\n\n")
+        .slice(0, 6000);
     }
 
     const prompt = buildPrompt({
-      type: params.type || "sermon",
-      style: params.style || "Expository",
-      theme: params.theme || "",
-      scripture: params.scripture || "",
-      audience: params.audience || "General Congregation",
-      duration: params.duration || "30 minutes",
-      draftNotes: params.draftNotes || "",
-      instructions: params.instructions || "",
+      type: clip(params.type, 40, "sermon"),
+      style: clip(params.style, 60, "Expository"),
+      theme: clip(params.theme, 500),
+      scripture: clip(params.scripture, 300),
+      audience: clip(params.audience, 120, "General Congregation"),
+      duration: clip(params.duration, 40, "30 minutes"),
+      draftNotes: clip(params.draftNotes, 6000),
+      instructions: clip(params.instructions, 2000),
       churchContext,
     });
 
-    const groqRes = await fetch("https://api.groq.com/openai/v1/chat/completions", {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        "Authorization": `Bearer ${groqKey}`,
-      },
-      body: JSON.stringify({
-        model: "llama-3.3-70b-versatile",
-        messages: [{ role: "user", content: prompt }],
-      }),
-    });
-
-    if (!groqRes.ok) {
-      const errText = await groqRes.text();
-      return new Response(JSON.stringify({ error: `Groq error: ${groqRes.status}`, detail: errText }), {
-        status: groqRes.status, headers: { ...corsHeaders, "Content-Type": "application/json" },
-      });
-    }
-
-    const data = await groqRes.json();
-    const content = data.choices?.[0]?.message?.content || "";
-
-    // Increment AI usage after successful call
-    if (params.tenantId) {
-      const supabase = createClient(
-        Deno.env.get("SUPABASE_URL")!,
-        Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!,
-        { auth: { autoRefreshToken: false, persistSession: false } }
-      );
-
-      const { data: subscription } = await supabase
-        .from("tenant_subscriptions")
-        .select("ai_used")
-        .eq("tenant_id", params.tenantId)
-        .maybeSingle();
-
-      if (subscription) {
-        await supabase
-          .from("tenant_subscriptions")
-          .update({ 
-            ai_used: (subscription.ai_used || 0) + 1,
-            updated_at: new Date().toISOString()
-          })
-          .eq("tenant_id", params.tenantId);
-      }
-    }
-
-    return new Response(JSON.stringify({ content }), {
-      status: 200, headers: { ...corsHeaders, "Content-Type": "application/json" },
-    });
-
-  } catch (err: any) {
-    return new Response(JSON.stringify({ error: err.message || "Internal error" }), {
-      status: 500, headers: { ...corsHeaders, "Content-Type": "application/json" },
-    });
+    const content = await chatCompletion([{ role: "user", content: prompt }], { maxTokens: 8000 });
+    return aiJson({ content });
+  } catch (err) {
+    await failAiRequest(service, request);
+    return aiErrorResponse("generate-sermon", err);
   }
 });

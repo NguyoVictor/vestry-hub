@@ -3,6 +3,7 @@ import { Helmet } from "react-helmet-async";
 import { motion, AnimatePresence, useMotionValue, useTransform, useSpring } from "framer-motion";
 import { useQuery } from "@tanstack/react-query";
 import { toast } from "sonner";
+import { aiErrorText } from "@/lib/aiErrors";
 import { useNavigate } from "react-router-dom";
 import {
   ArrowLeft, ArrowRight, Zap, Sparkles, Calendar, Clock, Copy, Download,
@@ -1110,6 +1111,7 @@ function VoiceNotesTool({
   loading: boolean;
   accent?: string;
 }) {
+  const church = useChurch();
   const [recordingState, setRecordingState] = useState<'ready' | 'recording' | 'processing' | 'output'>('ready');
   const [mediaRecorder, setMediaRecorder] = useState<MediaRecorder | null>(null);
   const [audioBlob, setAudioBlob] = useState<Blob | null>(null);
@@ -1207,6 +1209,7 @@ function VoiceNotesTool({
       const formData = new FormData();
       const filename = mimeType === 'audio/webm' ? 'recording.webm' : 'recording.mp4';
       formData.append('file', blob, filename);
+      formData.append('tenantId', church.tenantId ?? '');
       formData.append('formatPrompt', `Format the following raw speech transcript into structured sermon notes.
 
 Organise into these sections:
@@ -1224,8 +1227,9 @@ Return clean, well-formatted sermon notes. Use markdown-style headers for sectio
       });
 
       if (error) {
-        console.error('Transcription error:', error);
-        throw new Error(error.message || 'Transcription failed');
+        toast.error(aiErrorText(error, "Transcription failed. Please try again."));
+        setRecordingState('ready');
+        return;
       }
 
       const { transcript, formattedNotes } = data;
@@ -1794,8 +1798,7 @@ PRIORITISE songs from the Song Library above all. If suggesting songs not in the
       });
 
       if (error) {
-        console.error('Edge Function error:', error);
-        toast.error("AI is taking longer than usual. Please try again.");
+        toast.error(aiErrorText(error, "AI is taking longer than usual. Please try again."));
         return;
       }
 
