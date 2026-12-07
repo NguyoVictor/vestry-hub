@@ -763,8 +763,65 @@ Tests: rolled-back staging transaction 21/21; P1 178/178; P2 57/57; typecheck 40
   - Canary `staging-canary-ai-guard.spec.ts` 3/3: no sign-in is refused (401) by all six; Church B admin naming Church A is refused (403) by all five that take a church id; Church A admin passes sign-in and gets "AI is not set up yet" (503); another church's quiz file path, a `..` path, and an unknown archive id are refused (403).
   - `tenant_subscriptions.ai_used` total and `private.ai_request_usage` count were 0 before and after: nothing was counted.
   - P2 77/77 (new `aiFunctions.node.test.mjs`, 5 checks); stage11c 15/15 (AI checks now read the shared module); P1 178/178; typecheck 74; build OK; secrets guard passed.
-- **Known, older failures:** contract scripts stage8 ("member session validates tenant"), stage10 (raw error text in FacilityBooking/Members) and stage11b (get-active-sessions check) also fail on the previous commit `6b50450`, in files this work did not touch. Queued for review.
+- **Known, older failures:** contract scripts stage8 ("member session validates tenant"), stage10 (raw error text in FacilityBooking/Members) and stage11b (get-active-sessions check) also fail on the previous commit `6b50450`, in files this work did not touch. Queued for review. **Resolved 7 Dec, see Q1 below.**
 - **Still open for AI:** the provider decision (Groq, OpenAI or Anthropic; only `_shared/ai.ts` changes), the key, the O5 assistant (read-only lookups as the signed-in user), and Sermon Preparation end-to-end once a key exists.
+
+### L1 Livestreaming: Finding 16 (7 Dec 2026, commits `6c51181`, `aafb0e6`)
+- **Found:**
+  - The admin page (`/livestreaming`) had placeholder dialogs ("Dialog content will be implemented in the next iteration") and made-up figures.
+  - The member pages showed nothing: members could not read any stream.
+  - The database rules were open: any signed-in user could read or write other churches' stream settings, and the legacy stream key was readable.
+- **Fix:**
+  - Migration `20261207110000_livestream_rules.sql` (applied on staging):
+    - staff need Media access to manage streams;
+    - members see only their own church's published streams (not cancelled ones);
+    - the database sets the chat author (no spoofing), and chat is open only while a stream is live;
+    - viewer heartbeat and prayer requests go through owner-run functions with limits (prayers: 3–2000 characters, 5 per 10 minutes);
+    - prayers go into the church's Requests (`member_requests.livestream_id`);
+    - the legacy `livestreams` table is staff only.
+  - New admin page: providers, schedule, go live, end, cancel, publish, chat moderation (hide/show, team messages), recordings, prayer-request tab and real figures. "Portal viewers" counts only members watching in the app; YouTube and Facebook viewer numbers are not available with embedding.
+  - New member Watch live page (`/member/livestreaming` and `/member/watch-live`): player, live chat, "N members watching", prayer request with a private option.
+  - Settings › Livestreaming now uses the same provider list. The old pages, `StreamPlayer`, `VideoModal` and `utils/streamPlatform` were removed.
+  - `/member/watch-live` is now behind the livestream switch.
+- **Tests:**
+  - Rolled-back DB test 41/41. It covers portal-session and linked members, the other church, staff without Media access, chat spoofing and moderation, heartbeat, prayers in Requests, hidden cancelled streams and the hidden legacy key. The before-check showed members saw 0 streams and prayers were refused.
+  - Canary `staging-canary-livestream.spec.ts` 2/2 on Preview `vestry-hp2wo6wvb` (built from `6c51181`, `VITE_FEATURE_LIVESTREAM=true` on Preview only). It covers: provider with link check and preview, schedule, go live (Live count +1), team chat message plus hide, end, recording, prayer tab, delete, and the settings page.
+  - DB afterwards: 0 QA-CANARY streams, providers or chat rows.
+  - P1 `livestream.test.ts` 5/5; P2 `livestream.node.test.mjs` 5/5.
+- **Member-side browser steps** (watching, chat, prayer as a member) need an emailed member sign-in code. They are covered by the rolled-back test for now.
+- **Production:** pre-flight now expects 353/41 versions; new check 66 counts rows the new provider checks would reject. Existing streams start unpublished, so churches publish them again. Needs `VITE_FEATURE_LIVESTREAM=true` (D6).
+
+### Q1 Older contract checks (7 Dec 2026, commit `aafb0e6`)
+- **Stage 10 (real):** Facility Booking (email/confirmation failures) and Members (welcome email/SMS failures) showed raw server error text. These now use `toUserFacingError`.
+- **Stage 8 (out of date):** member session tokens have been stored hashed since 20 Nov. The check now looks for the hashed lookup and the church match.
+- **Stage 11B (out of date):** `get-active-sessions` became admin-only (role list argument). The check accepts that form.
+- **Result:** stage 8 10/10, stage 10 11/11, stage 11B 15/15.
+- **Still failing, older and not changed:** stage 7 "production destructive-test interlock missing". `e2e/platform/fixtures/safety.ts` now refuses Production hosts outright, with no opt-in phrase, which is stricter. The check still looks for the old phrase. Left as is for the user to decide; the safety file was not touched.
+
+### S1 Old test images removed (7 Dec 2026)
+- Removed the six `qa-canary-own-*.png` files from the 20 Nov runs on staging through the Storage API (asset-images ×2 and facility-images ×2 in Church A; incident-attachments ×2 in Church B). Storage now holds 0 `qa-canary-own-*` objects.
+
+### A2 AI assistant groundwork: O5 (7 Dec 2026, commits `c5877fa`, `1e9aa44`)
+- **Built:**
+  - New `ai-assistant` function (staging only, v1, `verify_jwt` on).
+  - **Lookups mode:** returns the church's own figures and is not counted. The figures are members and visitors, attendance by week, giving totals, upcoming events, and open request counts.
+    - The lookups run with the signed-in person's own token, so database rules apply.
+    - Areas the person's role has set to "No access" (for example finance) are skipped and marked restricted.
+    - Only totals and counts are returned: no contact details and no request text.
+  - **Question mode:** Pro only, metered and rate limited through `_shared/ai.ts`. It answers only from those figures.
+  - The lookup code is in `_shared/assistant-lookups.ts`. It has no imports and does not depend on the AI provider.
+  - `/ai-assistant` screen, shown in the Overview menu behind the AI switch. It has "Church at a glance" cards, suggested questions, a conversation, and the church's AI allowance.
+  - The assistant is not tied to the Reports module, because Church A has Reports off.
+- **Waits for the key:** only the provider call. Until the key is set, questions return "AI is not set up yet" (503) before anything is counted.
+- **Tests:**
+  - Canary `staging-canary-ai-assistant.spec.ts` 2/2 on Preview `vestry-ffbywzeei` (built from `1e9aa44`, `VITE_FEATURE_AI=true` on Preview only).
+    - Church A admin sees all 5 figure cards from the database.
+    - A question shows "AI is not set up yet".
+    - API: no sign-in gets 401; Church A question gets 503 `ai_not_configured`; Church B admin naming Church A gets 403 in both modes.
+  - The AI guard canary was rerun: 3/3.
+  - `ai_used` total and `private.ai_request_usage` were 0 before and after.
+  - P1 `assistantLookups.test.ts` 8/8, covering: finance not run for "No access"; every query scoped to the church; one failing lookup leaks no error text; counts only. P1 total 191/191.
+- **Production:** deploy `ai-assistant` with the other AI functions when AI is switched on (D4/D6).
 
 ## Security observations queued for later phases
 - `public.tenants` stores provider credentials (`daraja_consumer_secret`, `at_api_key`, `whatsapp_access_token`, …) in ordinary columns → Phase 5 RLS/column-privilege review.
