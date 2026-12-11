@@ -24,7 +24,7 @@ serve(async (req) => {
       return new Response(null, {
         status: 302,
         headers: {
-          'Location': '/graphics-studio?error=oauth_failed'
+          'Location': 'https://vestryhub.com/graphics-studio?error=oauth_failed'
         }
       })
     }
@@ -33,7 +33,7 @@ serve(async (req) => {
       return new Response(null, {
         status: 302,
         headers: {
-          'Location': '/graphics-studio?error=missing_params'
+          'Location': 'https://vestryhub.com/graphics-studio?error=missing_params'
         }
       })
     }
@@ -52,7 +52,7 @@ serve(async (req) => {
       return new Response(null, {
         status: 302,
         headers: {
-          'Location': '/graphics-studio?error=invalid_state'
+          'Location': 'https://vestryhub.com/graphics-studio?error=invalid_state'
         }
       })
     }
@@ -66,7 +66,7 @@ serve(async (req) => {
       return new Response(null, {
         status: 302,
         headers: {
-          'Location': '/graphics-studio?error=config_error'
+          'Location': 'https://vestryhub.com/graphics-studio?error=config_error'
         }
       })
     }
@@ -99,7 +99,7 @@ serve(async (req) => {
       return new Response(null, {
         status: 302,
         headers: {
-          'Location': '/graphics-studio?error=token_exchange_failed'
+          'Location': 'https://vestryhub.com/graphics-studio?error=token_exchange_failed'
         }
       })
     }
@@ -155,7 +155,7 @@ serve(async (req) => {
       return new Response(null, {
         status: 302,
         headers: {
-          'Location': '/graphics-studio?error=database_error'
+          'Location': 'https://vestryhub.com/graphics-studio?error=database_error'
         }
       })
     }
@@ -164,7 +164,7 @@ serve(async (req) => {
     return new Response(null, {
       status: 302,
       headers: {
-        'Location': '/graphics-studio?connected=true'
+        'Location': 'https://vestryhub.com/graphics-studio?connected=true'
       }
     })
 
@@ -173,7 +173,7 @@ serve(async (req) => {
     return new Response(null, {
       status: 302,
       headers: {
-        'Location': '/graphics-studio?error=callback_failed'
+        'Location': 'https://vestryhub.com/graphics-studio?error=callback_failed'
       }
     })
   }

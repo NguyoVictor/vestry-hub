@@ -2,18 +2,16 @@ import { useEffect } from "react";
 import { Loader2 } from "lucide-react";
 
 export default function CanvaCallback() {
-  useEffect(() => {
-    // This component is just a loading screen
-    // The actual OAuth callback is handled by the canva-callback Edge Function
-    // which will redirect back to /graphics-studio with success/error params
-    
-    // Show loading for a moment, then redirect if something goes wrong
-    const timeout = setTimeout(() => {
-      window.location.href = "/graphics-studio?error=callback_timeout";
-    }, 10000); // 10 second timeout
-
-    return () => clearTimeout(timeout);
-  }, []);
+useEffect(() => {
+  const qs = window.location.search;
+  if (!qs) {
+    window.location.replace("/graphics-studio?error=missing_params");
+    return;
+  }
+  window.location.replace(
+    `https://crjdsxxkspvdwknrmijs.supabase.co/functions/v1/canva-callback${qs}`
+  );
+}, []);
 
   return (
     <div className="min-h-screen flex items-center justify-center bg-slate-50 dark:bg-slate-900">
