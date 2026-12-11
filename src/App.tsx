@@ -22,6 +22,7 @@ const ForgotPassword = lazy(() => import("./pages/auth/ForgotPassword"));
 const ResetPassword = lazy(() => import("./pages/auth/ResetPassword"));
 
 // Legal pages - lazy loaded
+const Support = lazy(() => import("./pages/Support"));
 const TermsAndConditions = lazy(() => import("./pages/TermsAndConditions"));
 const PrivacyPolicy = lazy(() => import("./pages/PrivacyPolicy"));
 import AuthCallback from "./pages/auth/AuthCallback";
@@ -307,6 +308,7 @@ const App = () => {
             <Route path="/auth/canva/callback" element={<CanvaCallback />} />
             <Route path="/terms" element={<Suspense fallback={<Fallback />}><TermsAndConditions /></Suspense>} />
             <Route path="/privacy" element={<Suspense fallback={<Fallback />}><PrivacyPolicy /></Suspense>} />
+            <Route path="/support" element={<Suspense fallback={<Fallback />}><Support /></Suspense>} />
             <Route path="/member-login" element={<Navigate to="/member/login" replace />} />
             <Route path="/onboarding" element={<Onboarding />} />
             {/* Public quiz join routes — no auth required */}

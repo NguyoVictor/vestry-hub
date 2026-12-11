@@ -1119,7 +1119,7 @@ export default function Index() {
               {[
                 { label: "Privacy",       href: "/privacy"   },
                 { label: "Terms",         href: "/terms" },
-                { label: "Help",          href: "#"                 },
+                { label: "Help",          href: "/support"                 },
                 { label: "Member Portal", href: "/member/login"     },
               ].map(l => (
                 l.href.startsWith("/")
