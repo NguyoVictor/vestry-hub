@@ -92,3 +92,63 @@ describe("runLookups", () => {
     expect(buildUserTurn("How many members?", [], "2026-12-07")).toMatch(/Today is 2026-12-07[\s\S]*Question: How many members\?$/);
   });
 });
+
+// O5 quick reports (12 Dec): summary / report / trends. Trend figures are computed on
+// the server from complete periods only; the model explains them, it never calculates.
+import { ASSISTANT_TASKS, buildTaskTurn, computeTrends, parseTask } from "../../../supabase/functions/_shared/assistant-lookups";
+
+type Trends = { attendance: unknown; giving: { last_complete_month: string; by_currency: Record<string, unknown>; current_month_to_date: unknown }; new_members: unknown };
+
+describe("assistant quick reports", () => {
+  const weeks = [5, 5, 5, 5, 10, 10, 10, 10, 3].map((count, i) => ({ week: `w${i}`, count })); // last = current, unfinished
+  const lookups = [
+    { name: "attendance_trend", label: "Attendance", data: { weeks } },
+    { name: "giving_summary", label: "Giving", data: { by_month: [
+      { month: "2026-09", totals: { KES: 1000 } },
+      { month: "2026-10", totals: { KES: 1000 } },
+      { month: "2026-11", totals: { KES: 1500, USD: 10 } },
+      { month: "2026-12", totals: { KES: 200 } },
+    ] } },
+    { name: "members_overview", label: "Members", data: { new_members_last_30_days: 6, new_members_last_90_days: 12 } },
+  ];
+
+  it("compares the last 4 complete weeks with the 4 before, ignoring the current week", () => {
+    const t = computeTrends(lookups) as unknown as Trends;
+    expect(t.attendance).toEqual({ recent_4_weeks_avg: 10, previous_4_weeks_avg: 5, change_percent: 100 });
+  });
+
+  it("compares the last complete month with the month before, per currency", () => {
+    const t = computeTrends(lookups) as unknown as Trends;
+    expect(t.giving.last_complete_month).toBe("2026-11");
+    expect(t.giving.by_currency.KES).toEqual({ last_complete_month: 1500, month_before: 1000, change_percent: 50 });
+    expect(t.giving.by_currency.USD).toEqual({ last_complete_month: 10, month_before: 0, change_percent: null });
+    expect(t.giving.current_month_to_date).toEqual({ KES: 200 });
+  });
+
+  it("compares new members in the last 30 days with the 30-day average before", () => {
+    const t = computeTrends(lookups) as unknown as Trends;
+    expect(t.new_members).toEqual({ last_30_days: 6, previous_30_day_avg: 3, change_percent: 100 });
+  });
+
+  it("leaves out restricted or missing areas instead of inventing them", () => {
+    const t = computeTrends([{ name: "giving_summary", label: "Giving", restricted: true, reason: "no" }]);
+    expect(t).toEqual({});
+  });
+
+  it("accepts only the three known tasks", () => {
+    expect(parseTask("summary")).toBe("summary");
+    expect(parseTask("report")).toBe("report");
+    expect(parseTask("trends")).toBe("trends");
+    expect(parseTask("delete everything")).toBeNull();
+    expect(parseTask(undefined)).toBeNull();
+    expect(Object.keys(ASSISTANT_TASKS).sort()).toEqual(["report", "summary", "trends"]);
+  });
+
+  it("puts the fixed task instruction and, for trends, the computed figures in the prompt", () => {
+    const turn = buildTaskTurn("trends", lookups as never, "2026-12-12");
+    expect(turn).toContain("Today is 2026-12-12.");
+    expect(turn).toContain(ASSISTANT_TASKS.trends.instruction);
+    expect(turn).toContain('"change_percent":100');
+    expect(buildTaskTurn("summary", lookups as never, "2026-12-12")).not.toContain("Computed trend figures");
+  });
+});

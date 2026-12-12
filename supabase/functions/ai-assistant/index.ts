@@ -2,11 +2,13 @@ import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "jsr:@supabase/supabase-js@2";
 import { aiCors, aiErrorResponse, aiJson, AiError, beginAiRequest, chatCompletion, failAiRequest, type AiRequest, type ChatMessage } from "../_shared/ai.ts";
 import { authorizeTenantActor } from "../_shared/authorize-tenant-actor.ts";
-import { ASSISTANT_SYSTEM, buildUserTurn, isoDate, runLookups, type Db, type Levels } from "../_shared/assistant-lookups.ts";
+import { ASSISTANT_SYSTEM, ASSISTANT_TASKS, buildTaskTurn, buildUserTurn, isoDate, parseTask, runLookups, type Db, type Levels } from "../_shared/assistant-lookups.ts";
 
 // AI assistant (O5, Pro), 7 Dec 2026.
 //   { tenant_id, mode: "lookups" }   -> the person's own church figures; no AI, not counted.
 //   { tenant_id, question, history } -> answer from those figures; Pro, metered (_shared/ai.ts).
+//   { tenant_id, task }              -> quick report: "summary" | "report" | "trends" (12 Dec);
+//                                       fixed server-side instructions; Pro, metered, one request.
 // All data lookups run as the signed-in person (their token), so database rules apply.
 
 const MAX_QUESTION = 1000;
@@ -58,20 +60,25 @@ Deno.serve(async (req: Request) => {
       return aiJson({ lookups });
     }
 
+    const task = body?.task === undefined ? null : parseTask(body.task);
+    if (body?.task !== undefined && !task) throw new AiError("task_unknown", 400, "Unknown report type.");
     const question = typeof body?.question === "string" ? body.question.trim() : "";
-    if (question.length < 2) throw new AiError("question_required", 400, "Please type a question.");
-    if (question.length > MAX_QUESTION) throw new AiError("question_too_long", 400, "Please keep the question under 1,000 characters.");
+    if (!task) {
+      if (question.length < 2) throw new AiError("question_required", 400, "Please type a question.");
+      if (question.length > MAX_QUESTION) throw new AiError("question_too_long", 400, "Please keep the question under 1,000 characters.");
+    }
 
     // Staff of this church, provider configured, Pro, allowance, rate limit; counts one request.
     request = await beginAiRequest(req, service, tenantId, "ai-assistant");
     const db = userClient(req);
-    const lookups = await runLookups(db as unknown as Db, tenantId, await myLevels(db, tenantId), new Date(), body?.args ?? {});
-    const answer = await chatCompletion([
-      { role: "system", content: ASSISTANT_SYSTEM },
-      ...cleanHistory(body?.history),
-      { role: "user", content: buildUserTurn(question, lookups, isoDate(new Date())) },
-    ], { maxTokens: 1200, temperature: 0.2 });
-    return aiJson({ answer, sources: lookups.map((l) => ({ name: l.name, label: l.label, restricted: l.restricted === true })) });
+    const args = task ? ASSISTANT_TASKS[task].args : (body?.args ?? {});
+    const lookups = await runLookups(db as unknown as Db, tenantId, await myLevels(db, tenantId), new Date(), args);
+    const today = isoDate(new Date());
+    const answer = await chatCompletion(task
+      ? [{ role: "system", content: ASSISTANT_SYSTEM }, { role: "user", content: buildTaskTurn(task, lookups, today) }]
+      : [{ role: "system", content: ASSISTANT_SYSTEM }, ...cleanHistory(body?.history), { role: "user", content: buildUserTurn(question, lookups, today) }],
+      { maxTokens: task ? ASSISTANT_TASKS[task].maxTokens : 1200, temperature: 0.2 });
+    return aiJson({ answer, task, sources: lookups.map((l) => ({ name: l.name, label: l.label, restricted: l.restricted === true })) });
   } catch (err) {
     await failAiRequest(service, request);
     return aiErrorResponse("ai-assistant", err);

@@ -5,7 +5,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Helmet } from "react-helmet-async";
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { Bot, Lock, Send, Sparkles } from "lucide-react";
+import { Bot, Check, Copy, FileText, Lock, Send, Sparkles, TrendingUp, CalendarDays } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { useChurch } from "@/contexts/ChurchContext";
 import { useSubscription } from "@/hooks/useSubscription";
@@ -20,6 +20,24 @@ type Lookup =
   | { name: string; label: string; restricted: true; reason: string }
   | { name: string; label: string; restricted?: false; data: Record<string, unknown> };
 type Turn = { role: "user" | "assistant"; content: string; error?: boolean };
+type Task = "summary" | "report" | "trends";
+
+// Quick reports (12 Dec): the server holds the instructions; the page only names the task.
+const TASKS: { task: Task; label: string; icon: typeof FileText }[] = [
+  { task: "summary", label: "Weekly summary", icon: CalendarDays },
+  { task: "report", label: "Draft monthly report", icon: FileText },
+  { task: "trends", label: "Spot trends", icon: TrendingUp },
+];
+
+function CopyButton({ text }: { text: string }) {
+  const [done, setDone] = useState(false);
+  return (
+    <Button type="button" variant="ghost" size="sm" className="mt-1 h-7 px-2 text-xs" aria-label="Copy answer"
+      onClick={async () => { try { await navigator.clipboard.writeText(text); setDone(true); setTimeout(() => setDone(false), 1500); } catch { /* clipboard blocked */ } }}>
+      {done ? <Check className="mr-1 h-3 w-3" /> : <Copy className="mr-1 h-3 w-3" />}{done ? "Copied" : "Copy"}
+    </Button>
+  );
+}
 
 const SUGGESTIONS = [
   "How has attendance changed over the last 8 weeks?",
@@ -95,19 +113,21 @@ export default function AiAssistant() {
   });
 
   const ask = useMutation({
-    mutationFn: async (q: string) => {
+    mutationFn: async (input: { q: string; task?: Task }) => {
       const history = turns.filter(t => !t.error).slice(-8).map(({ role, content }) => ({ role, content }));
-      const { data, error } = await supabase.functions.invoke("ai-assistant", { body: { tenant_id: tenantId, question: q, history } });
+      const body = input.task ? { tenant_id: tenantId, task: input.task } : { tenant_id: tenantId, question: input.q, history };
+      const { data, error } = await supabase.functions.invoke("ai-assistant", { body });
       if (error) throw error;
       if (typeof data?.answer !== "string") throw new Error("ai_empty");
       return data.answer as string;
     },
-    onMutate: (q) => { setTurns(t => [...t, { role: "user", content: q }]); setQuestion(""); },
+    onMutate: (input) => { setTurns(t => [...t, { role: "user", content: input.q }]); if (!input.task) setQuestion(""); },
     onSuccess: (answer) => setTurns(t => [...t, { role: "assistant", content: answer }]),
     onError: (e) => setTurns(t => [...t, { role: "assistant", content: aiErrorText(e), error: true }]),
   });
 
-  const submit = (q: string) => { const v = q.trim(); if (v.length >= 2 && !ask.isPending) ask.mutate(v.slice(0, 1000)); };
+  const submit = (q: string) => { const v = q.trim(); if (v.length >= 2 && !ask.isPending) ask.mutate({ q: v.slice(0, 1000) }); };
+  const runTask = (task: Task, label: string) => { if (!ask.isPending) ask.mutate({ q: label, task }); };
 
   return (
     <div className="space-y-6 p-4 sm:p-6">
@@ -132,6 +152,17 @@ export default function AiAssistant() {
         )}
       </section>
 
+      <section className="space-y-2">
+        <h2 className="text-sm font-semibold text-muted-foreground">Quick reports</h2>
+        <div className="flex flex-wrap gap-2" data-testid="quick-reports">
+          {TASKS.map(({ task, label, icon: Icon }) => (
+            <Button key={task} variant="secondary" size="sm" data-testid={`task-${task}`} disabled={ask.isPending || !tenantId} onClick={() => runTask(task, label)}>
+              <Icon className="mr-1.5 h-4 w-4" />{label}
+            </Button>
+          ))}
+        </div>
+      </section>
+
       <section className="flex min-h-[360px] flex-col rounded-xl border">
         <div className="flex-1 space-y-3 overflow-y-auto p-4" data-testid="assistant-thread">
           {turns.length === 0 ? (
@@ -144,6 +175,7 @@ export default function AiAssistant() {
           ) : turns.map((t, i) => (
             <div key={i} data-testid={`turn-${t.role}`} className={`max-w-[85%] whitespace-pre-wrap rounded-xl px-3 py-2 text-sm ${t.role === "user" ? "ml-auto bg-primary text-primary-foreground" : t.error ? "bg-destructive/10 text-destructive" : "bg-muted"}`}>
               {t.content}
+              {t.role === "assistant" && !t.error && <div><CopyButton text={t.content} /></div>}
             </div>
           ))}
           {ask.isPending && <Skeleton className="h-10 w-1/2" />}
@@ -155,7 +187,7 @@ export default function AiAssistant() {
           <Button type="submit" aria-label="Ask" disabled={question.trim().length < 2 || ask.isPending}><Send className="h-4 w-4" /></Button>
         </form>
       </section>
-      <p className="text-xs text-muted-foreground">Answers can be wrong; check important figures in the related page. Each question uses one AI request from your church's monthly allowance.</p>
+      <p className="text-xs text-muted-foreground">Answers can be wrong; check important figures in the related page. Each question or quick report uses one AI request from your church's monthly allowance.</p>
     </div>
   );
 }

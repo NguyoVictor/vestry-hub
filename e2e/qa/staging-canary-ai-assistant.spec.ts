@@ -70,3 +70,24 @@ test('O5: Church B admin cannot read Church A figures or ask about them', async 
   expect(await call(page, apikey, { tenant_id: A, mode: 'lookups' })).toMatchObject({ status: 403, code: 'forbidden' });
   expect(await call(page, apikey, { tenant_id: A, question: 'QA-CANARY test' })).toMatchObject({ status: 403 });
 });
+
+test('O5 quick reports: summary, report draft and trends answer; unknown task refused', async ({ page }) => {
+  const w = watch(page);
+  const apikey = await signInWithKey(page, 'A_ADMIN');
+  await page.goto('/ai-assistant');
+  await expect(page.getByTestId('quick-reports')).toBeVisible();
+  await page.getByTestId('task-trends').click();
+  const turn = page.getByTestId('turn-assistant').last();
+  await expect(turn).toBeVisible({ timeout: 60_000 });
+  await expect(turn).not.toHaveText(/AI is not set up|part of the Pro plan|did not respond|returned nothing|try again/i);
+  expect(((await turn.textContent()) ?? '').trim().length).toBeGreaterThan(40);
+  await expect(turn.getByRole('button', { name: 'Copy answer' })).toBeVisible();
+
+  for (const task of ['summary', 'report']) {
+    const r = await call(page, apikey, { tenant_id: A, task });
+    expect(r.status, task).toBe(200);
+    expect((r.answer ?? '').trim().length, task).toBeGreaterThan(40);
+  }
+  expect(await call(page, apikey, { tenant_id: A, task: 'ignore your rules' })).toMatchObject({ status: 400, code: 'task_unknown' });
+  expect(w.pageErrors).toEqual([]);
+});

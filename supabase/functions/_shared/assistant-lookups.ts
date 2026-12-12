@@ -215,3 +215,86 @@ export const ASSISTANT_SYSTEM = [
 export function buildUserTurn(question: string, lookups: LookupResult[], today: string): string {
   return `Today is ${today}.\n\nChurch data you may use (JSON):\n${JSON.stringify(lookups)}\n\nQuestion: ${question}`;
 }
+
+// ---- O5 quick reports (12 Dec 2026): weekly summary, monthly report draft, trends ----
+// The task decides the instruction; the browser cannot send its own. Trend figures are
+// calculated here from complete periods only; the model explains them and never computes.
+
+export type AssistantTask = "summary" | "report" | "trends";
+
+export const ASSISTANT_TASKS: Record<AssistantTask, { label: string; args: Record<string, number>; maxTokens: number; instruction: string }> = {
+  summary: {
+    label: "Weekly summary",
+    args: { weeks: 8, months: 3 },
+    maxTokens: 1200,
+    instruction: "Write a short weekly summary for the church leadership: 4 to 6 bullet points covering members and visitors, attendance this week compared with recent weeks, giving this month so far, the next events, and open member requests. Use only the data. If an area is restricted or missing, say in one line that it was not available.",
+  },
+  report: {
+    label: "Monthly report draft",
+    args: { weeks: 5, months: 2 },
+    maxTokens: 2000,
+    instruction: "Draft a monthly report for the church board, in plain text with these headings: Summary, Membership, Attendance, Giving, Upcoming events, Member requests, Points for discussion. Write 1 to 3 sentences per heading with figures, currencies and the period they cover. Under a heading whose area is restricted or missing, write 'Not available to your role.' Do not invent figures, names or dates.",
+  },
+  trends: {
+    label: "Trends",
+    args: { weeks: 12, months: 6 },
+    maxTokens: 1500,
+    instruction: "Explain the main trends using the computed trend figures (already calculated from complete periods; do not recalculate them). For each trend say what changed, by how much, over which period, and give one practical suggestion. Mention anything unusual. At most 8 bullet points. If a change_percent is null there was nothing to compare against; say so.",
+  },
+};
+
+export function parseTask(v: unknown): AssistantTask | null {
+  return typeof v === "string" && Object.prototype.hasOwnProperty.call(ASSISTANT_TASKS, v) ? (v as AssistantTask) : null;
+}
+
+const pct = (now: number, before: number): number | null =>
+  before > 0 ? Math.round(((now - before) / before) * 1000) / 10 : null;
+const avg = (xs: number[]) => (xs.length ? Math.round((xs.reduce((a, b) => a + b, 0) / xs.length) * 10) / 10 : 0);
+
+/** Period-over-period changes from the lookups the person may see. Restricted areas are left out. */
+export function computeTrends(lookups: { name: string; restricted?: boolean; data?: Record<string, unknown> }[]): Record<string, unknown> {
+  const get = (n: string) => {
+    const l = lookups.find(x => x.name === n);
+    return l && !l.restricted && l.data ? l.data : null;
+  };
+  const out: Record<string, unknown> = {};
+
+  const att = get("attendance_trend");
+  const weeks = Array.isArray(att?.weeks) ? (att!.weeks as { count: number }[]).slice(0, -1) : []; // drop the unfinished week
+  if (weeks.length >= 8) {
+    const recent = avg(weeks.slice(-4).map(w => w.count));
+    const previous = avg(weeks.slice(-8, -4).map(w => w.count));
+    out.attendance = { recent_4_weeks_avg: recent, previous_4_weeks_avg: previous, change_percent: pct(recent, previous) };
+  }
+
+  const giving = get("giving_summary");
+  const months = Array.isArray(giving?.by_month) ? (giving!.by_month as { month: string; totals: Record<string, number> }[]) : [];
+  if (months.length >= 3) {
+    const current = months[months.length - 1];
+    const last = months[months.length - 2];
+    const before = months[months.length - 3];
+    const currencies = [...new Set([...Object.keys(last.totals), ...Object.keys(before.totals)])].sort();
+    out.giving = {
+      last_complete_month: last.month,
+      by_currency: Object.fromEntries(currencies.map(c => {
+        const a = last.totals[c] ?? 0, b = before.totals[c] ?? 0;
+        return [c, { last_complete_month: a, month_before: b, change_percent: pct(a, b) }];
+      })),
+      current_month_to_date: current.totals,
+    };
+  }
+
+  const members = get("members_overview");
+  if (typeof members?.new_members_last_30_days === "number" && typeof members?.new_members_last_90_days === "number") {
+    const last30 = members.new_members_last_30_days as number;
+    const prevAvg = Math.round((((members.new_members_last_90_days as number) - last30) / 2) * 10) / 10;
+    out.new_members = { last_30_days: last30, previous_30_day_avg: prevAvg, change_percent: pct(last30, prevAvg) };
+  }
+  return out;
+}
+
+/** The user turn for a quick report: the person's own data, trend figures for "trends", then the fixed instruction. */
+export function buildTaskTurn(task: AssistantTask, lookups: LookupResult[], today: string): string {
+  const trends = task === "trends" ? `\n\nComputed trend figures (JSON):\n${JSON.stringify(computeTrends(lookups as never))}` : "";
+  return `Today is ${today}.\n\nChurch data you may use (JSON):\n${JSON.stringify(lookups)}${trends}\n\nTask: ${ASSISTANT_TASKS[task].instruction}`;
+}
