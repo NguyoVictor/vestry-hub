@@ -51,7 +51,7 @@ function ConnectCanva({ onConnected }: { onConnected: () => void }) {
   const handleConnect = async () => {
     setLoading(true);
     try {
-      const { data, error } = await supabase.functions.invoke("canva-oauth");
+      const { data, error } = await supabase.functions.invoke("canva-oauth", { body: { redirect_origin: window.location.origin } });
       
       if (error) throw error;
       
@@ -132,7 +132,8 @@ export default function GraphicsStudio() {
         config_error: 'Canva configuration error',
         token_exchange_failed: 'Failed to exchange authorization code',
         database_error: 'Database error during connection',
-        callback_failed: 'Authorization callback failed'
+        callback_failed: 'Authorization callback failed',
+        connect_failed: 'Canva sign-in could not be completed. Please try again.'
       };
       
       toast.error(errorMessages[error] || 'Failed to connect to Canva');

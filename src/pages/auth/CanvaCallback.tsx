@@ -1,26 +1,36 @@
-import { useEffect } from "react";
+// Canva sends the person back here after sign-in (12 Dec 2026). The page hands the code
+// and the one-time state to canva-callback while signed in, then returns to Graphics Studio.
+import { useEffect, useRef } from "react";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import { Loader2 } from "lucide-react";
+import { supabase } from "@/integrations/supabase/client";
 
 export default function CanvaCallback() {
-  useEffect(() => {
-    // This component is just a loading screen
-    // The actual OAuth callback is handled by the canva-callback Edge Function
-    // which will redirect back to /graphics-studio with success/error params
-    
-    // Show loading for a moment, then redirect if something goes wrong
-    const timeout = setTimeout(() => {
-      window.location.href = "/graphics-studio?error=callback_timeout";
-    }, 10000); // 10 second timeout
+  const [params] = useSearchParams();
+  const navigate = useNavigate();
+  const started = useRef(false);
 
-    return () => clearTimeout(timeout);
-  }, []);
+  useEffect(() => {
+    if (started.current) return;
+    started.current = true;
+    const code = params.get("code");
+    const state = params.get("state");
+    if (params.get("error") || !code || !state) {
+      navigate("/graphics-studio?error=oauth_failed", { replace: true });
+      return;
+    }
+    supabase.functions.invoke("canva-callback", { body: { code, state } })
+      .then(({ data, error }) => {
+        navigate(!error && data?.ok ? "/graphics-studio?connected=true" : "/graphics-studio?error=connect_failed", { replace: true });
+      })
+      .catch(() => navigate("/graphics-studio?error=connect_failed", { replace: true }));
+  }, [params, navigate]);
 
   return (
     <div className="min-h-screen flex items-center justify-center bg-slate-50 dark:bg-slate-900">
       <div className="text-center space-y-4">
         <Loader2 className="h-10 w-10 animate-spin text-indigo-600 mx-auto" />
         <p className="text-muted-foreground">Connecting your Canva account…</p>
-        <p className="text-xs text-muted-foreground">This should only take a moment</p>
       </div>
     </div>
   );
