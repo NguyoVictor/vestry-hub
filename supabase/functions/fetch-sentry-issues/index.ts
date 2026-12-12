@@ -36,10 +36,22 @@ Deno.serve(async (req: Request) => {
     const baseUrl = Deno.env.get("SENTRY_BASE_URL") ?? "https://de.sentry.io";
     if (!authToken || !org || !project) return json({ error: "config_error" }, 503);
 
-    const url = `${baseUrl}/api/0/organizations/${org}/issues/?project=${project}&query=is:unresolved&limit=20`;
+    // 12 Dec 2026: the project-issues endpoint takes the project slug (the organisation
+    // endpoint needs a numeric id), and only the fields the screen shows are returned,
+    // so tags, user details and event data from Sentry never reach the browser.
+    if (!/^https:\/\/([a-z]{2}\.)?sentry\.io$/.test(baseUrl)) return json({ error: "config_error" }, 503);
+    const url = `${baseUrl}/api/0/projects/${encodeURIComponent(org)}/${encodeURIComponent(project)}/issues/?query=is:unresolved&limit=20`;
     const res = await fetch(url, { headers: { Authorization: `Bearer ${authToken}` } });
     if (!res.ok) return json({ error: "sentry_api_error", status: res.status }, 502);
-    return json(await res.json());
+    const issues = await res.json();
+    if (!Array.isArray(issues)) return json({ error: "sentry_api_error" }, 502);
+    return json(issues.map((i: Record<string, unknown>) => ({
+      id: String(i.id ?? ""), title: String(i.title ?? ""), culprit: String(i.culprit ?? ""),
+      count: String(i.count ?? "0"), userCount: Number(i.userCount ?? 0),
+      firstSeen: String(i.firstSeen ?? ""), lastSeen: String(i.lastSeen ?? ""),
+      permalink: String(i.permalink ?? ""), level: String(i.level ?? "error"),
+      metadata: { value: String((i.metadata as { value?: unknown } | undefined)?.value ?? "").slice(0, 300) },
+    })));
   } catch (error) {
     const forbidden = String(error).includes("forbidden");
     const unauthorized = String(error).includes("unauthorized");
