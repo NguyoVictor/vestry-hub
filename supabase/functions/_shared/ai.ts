@@ -23,7 +23,10 @@ export class AiError extends Error {
 export type AiRequest = { userId: string; reservationId: number };
 
 const PROVIDER_URL = "https://api.groq.com/openai/v1";
-const CHAT_MODEL = "llama-3.3-70b-versatile";
+// llama-3.3-70b-versatile was retired by Groq (12 Dec 2026 check); gpt-oss-120b is
+// a reasoning model, so keep its reasoning short to leave room for the answer.
+const CHAT_MODEL = "openai/gpt-oss-120b";
+const REASONING_EFFORT = "low";
 const TRANSCRIBE_MODEL = "whisper-large-v3";
 
 function providerKey(): string {
@@ -95,6 +98,7 @@ export async function chatCompletion(
     headers: { "Content-Type": "application/json", Authorization: `Bearer ${providerKey()}` },
     body: JSON.stringify({
       model: CHAT_MODEL,
+      reasoning_effort: REASONING_EFFORT,
       messages,
       max_tokens: opts.maxTokens ?? 4096,
       ...(opts.temperature === undefined ? {} : { temperature: opts.temperature }),
