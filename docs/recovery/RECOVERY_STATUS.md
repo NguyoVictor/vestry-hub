@@ -823,6 +823,24 @@ Tests: rolled-back staging transaction 21/21; P1 178/178; P2 57/57; typecheck 40
   - P1 `assistantLookups.test.ts` 8/8, covering: finance not run for "No access"; every query scoped to the church; one failing lookup leaks no error text; counts only. P1 total 191/191.
 - **Production:** deploy `ai-assistant` with the other AI functions when AI is switched on (D4/D6).
 
+## §26 Deferred features finished on staging (12 Dec 2026)
+
+User direction 12 Dec: no fixed release date; finish all deferred work; every recommended decision accepted (doc "Vestry Hub: keys and decisions needed", D1–D8). Machine moved to a Mac; all work on this branch and staging `xwbajophstetbnnemsyq` only.
+
+| Item | Result | Commits | Staging |
+|---|---|---|---|
+| CI Cloudflare check | wrangler run via `npx --yes wrangler@4`; Worker itself waits on D1 (protect with Cloudflare Access first) | `bc2197a` | — |
+| O5 AI | Groq model retired → `openai/gpt-oss-120b` (low reasoning); quick reports (weekly summary, monthly report draft, trends; trend figures computed server-side from complete periods); Copy button | `dbb7e14`, `d8270d7`, `6c1c944` | 7 AI functions + ai-assistant deployed; canary 3/3 (Preview `vestry-gahfu2ozo`) |
+| O2 email | Team notifications (legal signature, data download, website consultation) were open to anyone: now church staff/admins, details from the DB, escaped, verified sender, `VESTRY_TEAM_EMAIL`. send-communication: test email to sender only, own-church attachments, caps. Worker escapes text. Queue crons called the old project by hard-coded URL → `private.invoke_queue_worker` reads Vault `vestry_functions_base_url`; automations cron uses the worker token; `pg_net` enabled by migration | `0733220`, `e7b9a57`, `78438ee` | migrations `20261212120000`, `20261212121000`; 6 functions; real email delivered via queue, counted once; canary 2/2. Preview flag waits on Vercel CLI login |
+| Sentry feed | project-issues endpoint (slug), only displayed fields returned | `1ec3476` | deployed; token received sees no projects (needs a token from an org member) |
+| CAPTCHA | Turnstile widget on staff sign-in, sign-up, forgot password, member code request (token passed through member-otp-request), admin set-password email | `e1fa438` | member-otp-request deployed. D8: staging uses Cloudflare test keys; enable in Auth after the Preview has the site key |
+| O4 SMS | Sozuri, one account per church: sms-connect (authtest, key + signing secret in Vault), sms-send (0 Vestry credits), worker with per-recipient Idempotency-Key, signed delivery webhook; welcome/booking SMS via church Sozuri; Africa's Talking functions, UI and plain-text key columns removed (T3 closed) | `d18eddf` | migration `20261212130000`; 6 functions; Church A connected to Vestry's Sozuri test project (sender "Sozuri", promotional); canary 2/2, no SMS sent |
+| Canva | state was unsigned base64 of church id + PKCE verifier (account-linking attack) and the callback page never completed sign-in. Now random single-use server-side state bound to the person, redirect allowlist `CANVA_REDIRECT_ORIGINS`, signed-in callback | `6fef0e0` | migration `20261212140000`; canva-oauth/callback/api deployed; canary 1/1. Round trip waits on redirect registration on the Canva app |
+| Push | register-device-token compared raw member session tokens against stored hashes (members could never register) | `58e9814` | deployed; sending waits on Firebase service account |
+
+Temporary: Church A (`20d06ab3-…`) has an active Pro `tenant_subscriptions` row for the AI/email/SMS tests; remove after the email UI and live SMS tests.
+Pre-existing, unchanged: `src/test/p2/permissionContracts.test.ts` (grant wording) fails locally and is not in CI.
+
 ## Security observations queued for later phases
 - `public.tenants` stores provider credentials (`daraja_consumer_secret`, `at_api_key`, `whatsapp_access_token`, …) in ordinary columns → Phase 5 RLS/column-privilege review.
 
