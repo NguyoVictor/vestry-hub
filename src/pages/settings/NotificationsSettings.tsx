@@ -1,5 +1,6 @@
 import { useState, useEffect } from "react";
 import { Helmet } from "react-helmet-async";
+import { Link } from "react-router-dom";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { usePermissions } from '@/hooks/usePermissions';
 import { ReadOnlyBanner } from '@/components/shared/ReadOnlyBanner';
@@ -9,11 +10,9 @@ import { useChurch } from "@/contexts/ChurchContext";
 import { TABLES, COLS } from "@/lib/schema";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { Skeleton } from "@/components/ui/skeleton";
-import { Bell, MessageSquare, Settings, Eye, EyeOff, RefreshCw, ExternalLink } from "lucide-react";
+import { Bell, MessageSquare, Settings } from "lucide-react";
 import { toUserFacingError } from "@/lib/userFacingError";
 
 // ─── Shared UI ────────────────────────────────────────────────────────────────
@@ -124,17 +123,6 @@ export default function NotificationsSettings() {
   // Card 2
   const [notifs, setNotifs] = useState<NotifState>(DEFAULT_NOTIFS);
 
-  // Card 3 — Africa's Talking
-  const [atEnabled,         setAtEnabled]         = useState(false);
-  const [atUsername,        setAtUsername]         = useState("");
-  const [atApiKey,          setAtApiKey]           = useState("");
-  const [atSenderId,        setAtSenderId]         = useState("");
-  const [atLowBalanceAlert, setAtLowBalanceAlert]  = useState(false);
-  const [atThreshold,       setAtThreshold]        = useState("500");
-  const [showApiKey,        setShowApiKey]         = useState(false);
-  const [atBalance,         setAtBalance]          = useState<string | null>(null);
-  const [testingConn,       setTestingConn]        = useState(false);
-
   // Check browser permission on mount
   useEffect(() => {
     if (!("Notification" in window)) return;
@@ -175,8 +163,6 @@ export default function NotificationsSettings() {
       const cols = [
         "push_notifications_enabled",
         ...ALL_NOTIF_KEYS,
-        "at_sms_enabled","at_username","sender_id",
-        "at_low_balance_alert","at_low_balance_threshold",
       ].join(",");
       const { data, error } = await supabase
         .from(TABLES.TENANTS)
@@ -196,39 +182,7 @@ export default function NotificationsSettings() {
     const n: Partial<NotifState> = {};
     for (const k of ALL_NOTIF_KEYS) n[k] = tenant[k] !== false;
     setNotifs({ ...DEFAULT_NOTIFS, ...n });
-    setAtEnabled(!!tenant.at_sms_enabled);
-    setAtUsername((tenant.at_username as string) ?? "");
-    setAtSenderId((tenant.sender_id as string) ?? "");
-    setAtLowBalanceAlert(!!tenant.at_low_balance_alert);
-    setAtThreshold(String(tenant.at_low_balance_threshold ?? 500));
-    // Note: at_api_key is NOT fetched — never re-expose after save
   }, [tenant]);
-
-  // Test connection via Edge Function (API key never leaves server after save)
-  const handleTestConnection = async () => {
-    if (!atUsername) { toast.error("Enter username first."); return; }
-    if (!atApiKey && !tenant?.at_api_key) { toast.error("Enter API key first."); return; }
-    setTestingConn(true);
-    try {
-      // If user typed a new key, save it first then test
-      if (atApiKey) {
-        await supabase.from(TABLES.TENANTS)
-          .update({ at_api_key: atApiKey, at_username: atUsername } as never)
-          .eq(COLS.ID, tenantId);
-      }
-      const { data, error } = await supabase.functions.invoke("at-sms", {
-        body: { action: "check_balance", tenantId },
-      });
-      if (error) throw error;
-      if (data?.error) throw new Error(data.error);
-      setAtBalance(data.balance);
-      toast.success("Connection successful!");
-    } catch (err: unknown) {
-      toast.error(`Connection failed: ${(err as Error).message}`);
-    } finally {
-      setTestingConn(false);
-    }
-  };
 
   const saveMutation = useMutation({
     mutationFn: async () => {
@@ -236,15 +190,8 @@ export default function NotificationsSettings() {
       const payload: Record<string, unknown> = {
         push_notifications_enabled: pushEnabled,
         ...notifs,
-        at_sms_enabled: atEnabled,
-        at_username: atUsername || null,
-        sender_id: atSenderId || null,
-        at_low_balance_alert: atLowBalanceAlert,
-        at_low_balance_threshold: parseInt(atThreshold) || 500,
         updated_at: new Date().toISOString(),
       };
-      // Only update api_key if user typed a new one
-      if (atApiKey) payload.at_api_key = atApiKey;
       const { error } = await supabase
         .from(TABLES.TENANTS)
         .update(payload as never)
@@ -253,7 +200,6 @@ export default function NotificationsSettings() {
     },
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["tenant-notifications", tenantId] });
-      setAtApiKey(""); // clear from state after save
       toast.success("Notification settings saved");
     },
     onError: (e: Error) => toast.error(toUserFacingError(e, "Failed to save.")),
@@ -348,151 +294,21 @@ export default function NotificationsSettings() {
           <ToggleRow label="Milestone Completion" description="Celebrate discipleship milestones" checked={notifs.notif_milestone} onChange={v => setNotif("notif_milestone", v)} readOnly={readOnly} />
         </Card>
 
-        {/* ── Card 3: Africa's Talking SMS ── */}
+        {/* ── Card 3: SMS (12 Dec 2026: Sozuri, one account per church; set up in Communications Settings) ── */}
         <Card>
           <CardHeader
             icon={MessageSquare}
-            title="Africa's Talking SMS Configuration"
-            subtitle="Configure your Africa's Talking account for SMS sending"
+            title="SMS"
+            subtitle="SMS is sent from your church's own Sozuri account"
             action={
-              <a
-                href="https://africastalking.com"
-                target="_blank"
-                rel="noopener noreferrer"
+              <Link
+                to="/settings/communications-settings"
                 className="inline-flex items-center gap-1 text-xs font-medium text-orange-600 hover:text-orange-700 border border-orange-200 rounded-lg px-2.5 py-1.5 hover:bg-orange-50 transition-colors shrink-0 whitespace-nowrap"
               >
-                Africa's Talking Console
-                <ExternalLink className="h-3 w-3" />
-              </a>
+                SMS settings
+              </Link>
             }
           />
-
-          <ToggleRow
-            label="Use Your Own Africa's Talking Account"
-            description="SMS will be sent using your Africa's Talking account (no platform credits used)"
-            checked={atEnabled}
-            onChange={setAtEnabled}
-            readOnly={readOnly}
-          />
-
-          <Expandable open={atEnabled}>
-            {/* Credentials section header */}
-            <div className="flex items-center justify-between">
-              <p className="text-xs font-semibold text-slate-600 dark:text-slate-300 uppercase tracking-wide">
-                Africa's Talking Credentials
-              </p>
-              <a
-                href="https://africastalking.com"
-                target="_blank"
-                rel="noopener noreferrer"
-                className="text-xs text-orange-500 hover:text-orange-600 flex items-center gap-1"
-              >
-                Open Africa's Talking Console <ExternalLink className="h-3 w-3" />
-              </a>
-            </div>
-
-            {/* Username */}
-            <div className="space-y-1.5">
-              <Label className="text-sm font-medium">Username <span className="text-red-500">*</span></Label>
-              <Input
-                placeholder="your_username"
-                value={atUsername}
-                onChange={e => setAtUsername(e.target.value)}
-              />
-              <p className="text-xs text-slate-400">Found on your Africa's Talking dashboard</p>
-            </div>
-
-            {/* API Key */}
-            <div className="space-y-1.5">
-              <Label className="text-sm font-medium">API Key <span className="text-red-500">*</span></Label>
-              <div className="relative">
-                <Input
-                  type={showApiKey ? "text" : "password"}
-                  placeholder={tenant?.at_api_key ? "••••••••••••••••••••" : "Your Africa's Talking API Key"}
-                  value={atApiKey}
-                  onChange={e => setAtApiKey(e.target.value)}
-                  className="pr-10"
-                />
-                <button
-                  type="button"
-                  onClick={() => setShowApiKey(s => !s)}
-                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
-                >
-                  {showApiKey ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-                </button>
-              </div>
-              <p className="text-xs text-slate-400">Keep this secret. Never share publicly.</p>
-            </div>
-
-            {/* Sender ID */}
-            <div className="space-y-1.5">
-              <Label className="text-sm font-medium">
-                Sender ID <span className="text-xs text-slate-400 font-normal">(Optional)</span>
-              </Label>
-              <Input
-                placeholder="e.g. CHURCHNAME"
-                value={atSenderId}
-                onChange={e => setAtSenderId(e.target.value)}
-                maxLength={11}
-              />
-              <p className="text-xs text-slate-400">Your registered sender ID. Leave blank to use default shortcode.</p>
-            </div>
-
-            {/* Test Connection + Balance */}
-            <div className="flex flex-wrap items-center gap-3">
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={handleTestConnection}
-                disabled={testingConn || !atUsername}
-                className="gap-2"
-              >
-                <RefreshCw className={`h-3.5 w-3.5 ${testingConn ? "animate-spin" : ""}`} />
-                {testingConn ? "Testing..." : "Test Connection"}
-              </Button>
-              {atBalance !== null && (
-                <div className="flex items-center gap-2 text-sm bg-emerald-50 border border-emerald-200 rounded-lg px-3 py-1.5">
-                  <span className="text-slate-500 text-xs">Account Balance:</span>
-                  <span className="font-semibold text-emerald-600 text-xs">{atBalance}</span>
-                  <button
-                    type="button"
-                    onClick={handleTestConnection}
-                    className="text-slate-400 hover:text-slate-600 ml-1"
-                    title="Refresh balance"
-                  >
-                    <RefreshCw className="h-3 w-3" />
-                  </button>
-                </div>
-              )}
-            </div>
-
-            {/* Low Balance Alert */}
-            <div className="pt-2 border-t border-slate-100 dark:border-slate-700">
-              <ToggleRow
-                label="Low Balance Alert"
-                description="Get an in-app notification when your SMS balance falls below a set amount"
-                checked={atLowBalanceAlert}
-                onChange={setAtLowBalanceAlert}
-                readOnly={readOnly}
-              />
-              <Expandable open={atLowBalanceAlert}>
-                <div className="space-y-1.5">
-                  <Label className="text-sm font-medium">Alert Threshold (KES)</Label>
-                  <Input
-                    type="number"
-                    min="0"
-                    placeholder="e.g. 500"
-                    value={atThreshold}
-                    onChange={e => setAtThreshold(e.target.value)}
-                    className="max-w-xs"
-                  />
-                  <p className="text-xs text-slate-400">
-                    Admins will be notified in-app when balance drops below this amount
-                  </p>
-                </div>
-              </Expandable>
-            </div>
-          </Expandable>
         </Card>
       </div>
 

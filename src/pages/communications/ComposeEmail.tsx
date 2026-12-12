@@ -434,7 +434,7 @@ export default function ComposeEmail() {
         : undefined;
 
       if (channel === "sms") {
-        // SMS: Use africastalking-sms function with phone numbers
+        // SMS: queued by sms-send, sent through the church's own Sozuri account (12 Dec 2026)
         const smsRecipients = allSelectedRecipients
           .filter(r => r.phone) // Filter by phone, not email
           .map(r => ({
@@ -450,12 +450,11 @@ export default function ComposeEmail() {
           return;
         }
 
-        const { error } = await supabase.functions.invoke("africastalking-sms", {
+        const { error } = await supabase.functions.invoke("sms-send", {
           body: {
             tenant_id: tenantId,
             recipients: smsRecipients,
             message: smsMessage,
-            is_test: false,
           },
         });
         if (error) throw error;

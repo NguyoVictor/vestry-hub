@@ -430,6 +430,10 @@ function AutomationManagementTab({ tenantId }: { tenantId: string }) {
     </div>
   );
 }
+// SMS (rebuilt 12 Dec 2026): the church connects its OWN Sozuri account. The key is checked
+// with Sozuri and stored in Vault by sms-connect; the browser only ever sees a status.
+type SmsStatus = { connected: boolean; project: string | null; sender_id: string | null; message_type: "transactional" | "promotional"; delivery_reports: boolean; connected_at: string | null };
+
 function SmsSettingsTab({ tenantId }: { tenantId: string }) {
   const qc = useQueryClient();
   const { isReadOnly } = usePermissions();
@@ -437,62 +441,89 @@ function SmsSettingsTab({ tenantId }: { tenantId: string }) {
   const [apiKey, setApiKey] = useState("");
   const [projectName, setProjectName] = useState("");
   const [senderId, setSenderId] = useState("");
-  const [messageType, setMessageType] = useState<'transactional' | 'promotional'>('promotional');
+  const [signingSecret, setSigningSecret] = useState("");
+  const [messageType, setMessageType] = useState<'transactional' | 'promotional'>('transactional');
   const [saving, setSaving] = useState(false);
+  const [reportUrl, setReportUrl] = useState("");
 
-  const { data: existing } = useQuery({
-    queryKey: ["sms-settings-form", tenantId],
+  const { data: status, isLoading } = useQuery<SmsStatus | null>({
+    queryKey: ["sms-connection-status", tenantId],
     queryFn: async () => {
-      const { data } = await supabase.from(TABLES.SMS_SETTINGS).select("id, tenant_id, at_username, sender_id, is_configured").eq("tenant_id", tenantId).maybeSingle();
-      return data as any; // Using any to avoid type conflicts during migration
+      const { data, error } = await supabase.rpc("sms_connection_status" as never, { p_tenant_id: tenantId } as never);
+      if (error) throw error;
+      return data as unknown as SmsStatus;
     },
+    enabled: !!tenantId,
     staleTime: 60_000,
   });
 
   useEffect(() => {
-    if (!existing) return;
-    setApiKey(""); // Phase 5 (E5): saved API keys are never sent back to the browser
-    setProjectName(existing.sozuri_project ?? "");
-    setSenderId(existing.sender_id ?? "");
-    setMessageType((existing.message_type as 'transactional' | 'promotional') ?? 'promotional');
-  }, [existing]);
+    if (!status) return;
+    setProjectName(status.project ?? "");
+    setSenderId(status.sender_id ?? "");
+    setMessageType(status.message_type ?? 'transactional');
+  }, [status]);
+
+  const call = async (body: Record<string, unknown>) => {
+    const { data, error } = await supabase.functions.invoke("sms-connect", { body: { tenant_id: tenantId, ...body } });
+    if (error) {
+      const ctx = (error as { context?: Response }).context;
+      const detail = ctx ? await ctx.json().catch(() => null) : null;
+      throw new Error((detail as { error?: string } | null)?.error ?? "Could not save the SMS settings.");
+    }
+    return data as { delivery_report_url?: string };
+  };
 
   const handleSave = async () => {
     if (readOnly) return;
-    if (!apiKey.trim() || !projectName.trim() || !senderId.trim()) { 
-      toast.error("API Key, Project Name, and Sender ID are required."); 
-      return; 
+    const connected = !!status?.connected;
+    if (!connected && (!apiKey.trim() || !projectName.trim() || !senderId.trim())) {
+      toast.error("Project name, API key and sender name are all required.");
+      return;
     }
     setSaving(true);
     try {
-      const payload = {
-        tenant_id: tenantId,
-        sozuri_api_key: apiKey.trim(),
-        sozuri_project: projectName.trim(),
-        sender_id: senderId.trim(),
-        message_type: messageType,
-        is_configured: true,
-        updated_at: new Date().toISOString(),
-      };
-      const { error } = await supabase.from(TABLES.SMS_SETTINGS).upsert(payload as never, { onConflict: "tenant_id" });
-      if (error) throw error;
-      qc.invalidateQueries({ queryKey: ["sms-settings-form", tenantId] });
+      const data = await call(connected && !apiKey.trim()
+        ? { action: "update", sender_id: senderId.trim(), message_type: messageType, signing_secret: signingSecret.trim() }
+        : { action: "connect", project: projectName.trim(), api_key: apiKey.trim(), sender_id: senderId.trim(), message_type: messageType, signing_secret: signingSecret.trim() });
+      setApiKey(""); setSigningSecret("");
+      setReportUrl(data.delivery_report_url ?? "");
+      qc.invalidateQueries({ queryKey: ["sms-connection-status", tenantId] });
       qc.invalidateQueries({ queryKey: ["sms-settings", tenantId] });
-      toast.success("✅ SMS is configured — your Sozuri credentials are saved.");
+      toast.success("SMS is connected to your Sozuri account.");
     } catch (err: unknown) {
-      toast.error((err as Error)?.message ?? "Failed to save.");
+      toast.error((err as Error).message);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleDisconnect = async () => {
+    if (readOnly || !window.confirm("Disconnect Sozuri? Your church will not be able to send SMS until it is connected again.")) return;
+    setSaving(true);
+    try {
+      await call({ action: "disconnect" });
+      setReportUrl("");
+      qc.invalidateQueries({ queryKey: ["sms-connection-status", tenantId] });
+      qc.invalidateQueries({ queryKey: ["sms-settings", tenantId] });
+      toast.success("Sozuri disconnected.");
+    } catch (err: unknown) {
+      toast.error((err as Error).message);
     } finally {
       setSaving(false);
     }
   };
 
   const cardClass = "bg-white dark:bg-slate-800 rounded-xl border border-slate-200 dark:border-slate-700 p-5 space-y-4 shadow-sm";
+  if (isLoading) return <Skeleton className="h-64 w-full" />;
+  const connected = !!status?.connected;
 
   return (
-    <div className="space-y-5">
-      {existing?.sozuri_api_key && existing?.sozuri_project && existing?.sender_id && (
-        <div className="flex items-center gap-2 rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-sm text-emerald-700">
-          <span className="font-medium">✅ SMS is configured</span> — your Sozuri credentials are saved.
+    <div className="space-y-5" data-testid="sms-settings">
+      {connected && (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-sm text-emerald-700">
+          <span><span className="font-medium">SMS is connected</span>: project {status?.project}, sender name {status?.sender_id}{status?.delivery_reports ? ", delivery reports on" : ""}.</span>
+          <Button variant="outline" size="sm" onClick={handleDisconnect} disabled={saving || readOnly}>Disconnect</Button>
         </div>
       )}
 
@@ -502,53 +533,65 @@ function SmsSettingsTab({ tenantId }: { tenantId: string }) {
             <MessageSquare className="h-5 w-5 text-orange-500" />
           </div>
           <div>
-            <p className="text-sm font-semibold text-slate-800 dark:text-slate-100">Sozuri Credentials</p>
-            <p className="text-xs text-slate-500">Enter your Sozuri account details to enable SMS sending to members</p>
+            <p className="text-sm font-semibold text-slate-800 dark:text-slate-100">Your church's Sozuri account</p>
+            <p className="text-xs text-slate-500">SMS is sent from your own Sozuri account and paid on Sozuri. Vestry never shows your API key again after saving.</p>
           </div>
         </div>
 
         <div className="space-y-3">
           <div className="space-y-1.5">
-            <Label className="text-sm font-medium">Sozuri API Key <span className="text-red-500">*</span></Label>
-            <Input type="password" placeholder="Your Sozuri API key" value={apiKey} onChange={e => setApiKey(e.target.value)} />
-            <p className="text-xs text-slate-400">Found in your Sozuri dashboard under Manage API</p>
+            <Label className="text-sm font-medium">Project name {!connected && <span className="text-red-500">*</span>}</Label>
+            <Input placeholder="As shown on your Sozuri dashboard" value={projectName} onChange={e => setProjectName(e.target.value)} disabled={connected && !apiKey} />
           </div>
           <div className="space-y-1.5">
-            <Label className="text-sm font-medium">Project Name <span className="text-red-500">*</span></Label>
-            <Input placeholder="e.g., grace-church-sms" value={projectName} onChange={e => setProjectName(e.target.value)} />
-            <p className="text-xs text-slate-400">Your Sozuri project name from the dashboard</p>
+            <Label className="text-sm font-medium">API key {!connected && <span className="text-red-500">*</span>}</Label>
+            <Input type="password" autoComplete="off" placeholder={connected ? "Saved. Enter a new key only to replace it" : "From Sozuri → Manage API"} value={apiKey} onChange={e => setApiKey(e.target.value)} />
+            {connected && apiKey && <p className="text-xs text-slate-400">Replacing the key also lets you change the project name.</p>}
           </div>
           <div className="space-y-1.5">
-            <Label className="text-sm font-medium">Sender ID <span className="text-red-500">*</span></Label>
-            <Input placeholder="e.g., GRACE CHURCH" value={senderId} onChange={e => setSenderId(e.target.value)} />
-            <p className="text-xs text-slate-400">Your approved Sender ID registered on Sozuri (e.g. GRACE CHURCH). Members will see this name.</p>
+            <Label className="text-sm font-medium">Sender name <span className="text-red-500">*</span></Label>
+            <Input placeholder="e.g. GRACECHURCH" maxLength={11} value={senderId} onChange={e => setSenderId(e.target.value)} />
+            <p className="text-xs text-slate-400">Exactly as approved on Sozuri (up to 11 characters, capital letters matter). Members see this name.</p>
           </div>
           <div className="space-y-1.5">
-            <Label className="text-sm font-medium">Message Type <span className="text-red-500">*</span></Label>
+            <Label className="text-sm font-medium">Message type</Label>
             <Select value={messageType} onValueChange={(value: 'transactional' | 'promotional') => setMessageType(value)}>
-              <SelectTrigger>
-                <SelectValue />
-              </SelectTrigger>
+              <SelectTrigger><SelectValue /></SelectTrigger>
               <SelectContent>
-                <SelectItem value="promotional">Promotional</SelectItem>
                 <SelectItem value="transactional">Transactional</SelectItem>
+                <SelectItem value="promotional">Promotional</SelectItem>
               </SelectContent>
             </Select>
-            <p className="text-xs text-slate-400">Select the type your Sender ID is registered as on Sozuri. This is set once during setup — if your Sender ID is registered as promotional on Sozuri, select Promotional. Selecting the wrong type will cause all SMS to fail.</p>
+            <p className="text-xs text-slate-400">The type your sender name is registered for on Sozuri. The wrong type means messages are refused.</p>
+          </div>
+          <div className="space-y-1.5">
+            <Label className="text-sm font-medium">Delivery report signing secret (optional)</Label>
+            <Input type="password" autoComplete="off" placeholder={status?.delivery_reports ? "Saved. Enter a new one only to replace it" : "szs_…"} value={signingSecret} onChange={e => setSigningSecret(e.target.value)} />
+            <p className="text-xs text-slate-400">From Sozuri → Manage API → Callback URLs, after you add the delivery report address below.</p>
           </div>
         </div>
 
+        {(reportUrl || connected) && (
+          <div className="rounded-lg border border-slate-200 bg-slate-50 px-4 py-3 text-xs text-slate-600 dark:bg-slate-900 space-y-1">
+            <p className="font-medium">Delivery report address</p>
+            <p>Paste it into Sozuri → Manage API → Callback URLs → Delivery Status Callback URL, tick Enforce HTTPS and save. Then copy the signing secret shown there into the field above.</p>
+            {reportUrl
+              ? <code className="block break-all rounded bg-white px-2 py-1 dark:bg-slate-800" data-testid="sms-report-url">{reportUrl}</code>
+              : <p className="text-slate-500">Save once to see the address.</p>}
+          </div>
+        )}
+
         <div className="rounded-lg bg-blue-50 border border-blue-200 px-4 py-3 text-xs text-blue-700 space-y-1">
-          <p className="font-medium">ℹ How to get your credentials:</p>
+          <p className="font-medium">How to get these details</p>
           <ol className="list-decimal list-inside space-y-0.5 text-blue-600">
-            <li>Sign up at <a href="https://sozuri.net" target="_blank" rel="noopener noreferrer" className="underline">sozuri.net</a></li>
-            <li>Create a project and get your API key from Manage API</li>
-            <li>Register and get approval for your Sender ID</li>
+            <li>Sign up at <a href="https://sozuri.net" target="_blank" rel="noopener noreferrer" className="underline">sozuri.net</a> and create a project</li>
+            <li>Copy the project's API key from Manage API</li>
+            <li>Register your sender name on Sozuri and wait for approval (the registration fee is paid to Sozuri)</li>
           </ol>
         </div>
 
-        <Button className="w-full bg-orange-500 hover:bg-orange-600 text-white" onClick={handleSave} disabled={saving || readOnly}>
-          {saving ? "Saving..." : "💾 Save SMS Settings"}
+        <Button className="w-full bg-orange-500 hover:bg-orange-600 text-white" onClick={handleSave} disabled={saving || readOnly} data-testid="sms-save">
+          {saving ? "Checking with Sozuri…" : connected ? "Save changes" : "Connect Sozuri"}
         </Button>
       </div>
     </div>

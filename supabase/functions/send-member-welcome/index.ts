@@ -3,6 +3,7 @@ import { createClient } from "jsr:@supabase/supabase-js@2";
 import { buildBrandedEmail } from "../_shared/branded-email.ts";
 import { authorizeTenantActor } from "../_shared/authorize-tenant-actor.ts";
 import { appOrigin, consumeMessageCredit, escapeHtml, refundMessageCredit, senderFrom } from "../_shared/message-allowance.ts";
+import { churchSmsCreds, kenyanMobile, smsText, sozuriSend } from "../_shared/sozuri.ts";
 
 // O2 (28 Nov): was unauthenticated, looked a member up by id in ANY church and,
 // with no provider configured, returned that member's name and email. Now: active
@@ -75,22 +76,14 @@ Deno.serve(async (req: Request) => {
       return json({ success: true });
     }
 
-    if (!member.phone) return json({ code: "no_recipient", error: "This member has no phone number." }, 400);
-    const atKey = Deno.env.get("AT_API_KEY");
-    const atUser = Deno.env.get("AT_USERNAME");
-    if (!atKey || !atUser) return json({ success: false, no_provider: true, details: manual });
-    const refused = await consumeMessageCredit(db, tenantId, "sms");
-    if (refused) return json({ ...refused, details: manual }, refused.status);
-    const message = `Welcome to ${tenant.name}! Your church access code is: ${tenant.church_code}. Sign in at ${loginUrl}`;
-    const res = await fetch("https://api.africastalking.com/version1/messaging", {
-      method: "POST",
-      headers: { apiKey: atKey, "Content-Type": "application/x-www-form-urlencoded", Accept: "application/json" },
-      body: new URLSearchParams({ username: atUser, to: member.phone, message }),
-    });
-    if (!res.ok) {
-      await refundMessageCredit(db, tenantId, "sms");
-      return json({ success: false, error: "send_failed", details: manual }, 502);
-    }
+    // 12 Dec 2026: SMS goes through the church's own Sozuri account (not metered by Vestry).
+    const phone = kenyanMobile(member.phone);
+    if (!phone) return json({ code: "no_recipient", error: "This member has no Kenyan mobile number." }, 400);
+    const creds = await churchSmsCreds(db, tenantId);
+    if (!creds) return json({ success: false, no_provider: true, details: manual });
+    const message = smsText(`Welcome to ${tenant.name}! Your church access code is: ${tenant.church_code}. Sign in at ${loginUrl}`);
+    const sent = await sozuriSend(creds, phone, message, crypto.randomUUID());
+    if (!sent.ok) return json({ success: false, error: "send_failed", details: manual }, 502);
     return json({ success: true });
   } catch (err) {
     console.error("send-member-welcome failed", err instanceof Error ? err.message : "unknown");

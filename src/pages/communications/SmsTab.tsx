@@ -29,8 +29,6 @@ interface SmsRecord {
 
 interface SmsSettings {
   is_configured: boolean;
-  sozuri_api_key: string | null;
-  sozuri_project: string | null;
   sender_id: string | null;
 }
 
@@ -120,8 +118,9 @@ export function SmsTab() {
     if (!phone) { toast.error("Please add a phone number to your profile to send a test SMS."); return; }
     setSendingTest(true);
     try {
-      const { error } = await supabase.functions.invoke("africastalking-sms", {
-        body: { tenant_id: tenantId, is_test: true, admin_phone: phone, church_name: churchName },
+      // 12 Dec 2026: the server sends the test to the phone on your own profile.
+      const { error } = await supabase.functions.invoke("sms-send", {
+        body: { tenant_id: tenantId, is_test: true },
       });
       if (error) throw error;
       queryClient.invalidateQueries({ queryKey: ["sms-history", tenantId] });

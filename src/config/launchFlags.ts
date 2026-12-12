@@ -40,7 +40,7 @@ export const FUNCTION_FEATURE: Readonly<Record<string, LaunchFeature>> = {
   "send-communication": "appEmail", "send-member-welcome": "appEmail", "send-booking-confirmation": "appEmail",
   "legal-signature-notify": "appEmail", "data-download-request": "appEmail", "website-consultation": "appEmail",
   "process-email-automations": "appEmail", "send-bible-reminder": "appEmail",
-  "africastalking-sms": "sms", "africastalking-balance": "sms", "at-sms": "sms", "send-whatsapp-message": "sms",
+  "sms-send": "sms", "sms-connect": "sms", "send-whatsapp-message": "sms",
   "register-device-token": "push", "send-push-notification": "push",
   "fetch-sentry-issues": "sentryFeed",
 };

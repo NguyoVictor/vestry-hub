@@ -2,6 +2,7 @@ import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "jsr:@supabase/supabase-js@2";
 import { authorizeTenantActor } from "../_shared/authorize-tenant-actor.ts";
 import { consumeMessageCredit, escapeHtml, refundMessageCredit, senderFrom } from "../_shared/message-allowance.ts";
+import { churchSmsCreds, kenyanMobile, smsText, sozuriSend } from "../_shared/sozuri.ts";
 
 // O2 (28 Nov): was unauthenticated and sent any text to any address or number
 // (an open relay on Vestry's sender). Now: active staff of the church only; the
@@ -68,21 +69,14 @@ Deno.serve(async (req: Request) => {
       return json({ success: true, channel: "email", booking_id: bookingId });
     }
 
-    const to = String(booking.booker_phone || booking.external_phone || "").trim();
-    if (!to) return json({ code: "no_recipient", error: "No phone number on this booking." }, 400);
-    const atKey = Deno.env.get("AT_API_KEY");
-    const atUser = Deno.env.get("AT_USERNAME");
-    if (!atKey || !atUser) return json({ code: "config_error", error: "SMS sending is not configured." }, 503);
-    const refused = await consumeMessageCredit(db, tenantId, "sms");
-    if (refused) return json(refused, refused.status);
-    const res = await fetch("https://api.africastalking.com/version1/messaging", {
-      method: "POST",
-      headers: { apiKey: atKey, "Content-Type": "application/x-www-form-urlencoded", Accept: "application/json" },
-      body: new URLSearchParams({ username: atUser, to, message: text.replace(/<br\s*\/?>/gi, "\n").slice(0, 900) }),
-    });
-    if (!res.ok) {
-      await refundMessageCredit(db, tenantId, "sms");
-      console.error("booking sms: provider refused", res.status);
+    // 12 Dec 2026: SMS goes through the church's own Sozuri account (not metered by Vestry).
+    const to = kenyanMobile(booking.booker_phone || booking.external_phone);
+    if (!to) return json({ code: "no_recipient", error: "No Kenyan mobile number on this booking." }, 400);
+    const creds = await churchSmsCreds(db, tenantId);
+    if (!creds) return json({ code: "sms_not_connected", error: "Connect your church's Sozuri account in Settings to send SMS." }, 409);
+    const sent = await sozuriSend(creds, to, smsText(text.replace(/<br\s*\/?>/gi, "\n").replace(/<[^>]+>/g, "")), crypto.randomUUID());
+    if (!sent.ok) {
+      console.error("booking sms: provider refused", sent.reason);
       return json({ code: "send_failed", error: "The SMS could not be sent." }, 502);
     }
     return json({ success: true, channel: "sms", booking_id: bookingId });
