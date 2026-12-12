@@ -53,12 +53,13 @@ export async function sendExistingMemberOtp(
   client: MemberAuthClient,
   email: string,
   churchCode: string,
+  captchaToken = '',
 ): Promise<boolean> {
   const normalizedEmail = normalizeMemberEmail(email);
   const normalizedCode = normalizeChurchCode(churchCode);
   if (!normalizedEmail || !normalizedEmail.includes('@') || !isValidChurchCode(normalizedCode)) return false;
   const { data, error } = await client.functions.invoke('member-otp-request', {
-    body: { email: normalizedEmail, churchCode: normalizedCode },
+    body: { email: normalizedEmail, churchCode: normalizedCode, ...(captchaToken ? { captchaToken } : {}) },
   });
   return !error && (data as { ok?: unknown } | null)?.ok === true;
 }

@@ -81,6 +81,31 @@ describe('Member login confirmed-email OTP flow', () => {
     await waitFor(() => expect(mocks.eq).toHaveBeenCalledWith('church_code', 'TEST1234'));
   });
 
+  it('with CAPTCHA on, waits for the Turnstile token and sends it with the code request (12 Dec)', async () => {
+    vi.stubEnv('VITE_TURNSTILE_SITE_KEY', 'test-site-key');
+    let solve: (t: string) => void = () => {};
+    window.turnstile = {
+      render: (_el: HTMLElement, opts: Record<string, unknown>) => { solve = opts.callback as (t: string) => void; return 'w1'; },
+      reset: () => {}, remove: () => {},
+    };
+    try {
+      mount();
+      fireEvent.change(screen.getByPlaceholderText('you@example.com'), { target: { value: 'member@example.test' } });
+      fireEvent.change(screen.getByPlaceholderText('e.g. HOPE-2847'), { target: { value: 'ABCD1234' } });
+      const send = () => screen.getByRole('button', { name: 'Send verification code' });
+      await waitFor(() => expect(screen.getByTestId('turnstile')).toBeInTheDocument());
+      expect(send()).toBeDisabled();
+      await waitFor(() => { solve('tok-1'); expect(send()).toBeEnabled(); });
+      fireEvent.click(send());
+      await waitFor(() => expect(mocks.invoke).toHaveBeenCalledWith('member-otp-request', {
+        body: { email: 'member@example.test', churchCode: 'ABCD1234', captchaToken: 'tok-1' },
+      }));
+    } finally {
+      vi.stubEnv('VITE_TURNSTILE_SITE_KEY', '');
+      delete window.turnstile;
+    }
+  });
+
   it('requests the OTP through the server-side member + church code pre-check before calling member-login', async () => {
     mount();
     fireEvent.change(screen.getByPlaceholderText('you@example.com'), { target: { value: 'member@example.test' } });

@@ -19,6 +19,7 @@ import { Switch } from "@/components/ui/switch";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { toUserFacingError } from "@/lib/userFacingError";
+import { Turnstile, captchaRequired } from "@/components/auth/Turnstile";
 import {
   Table, TableBody, TableCell, TableHead, TableHeader, TableRow,
 } from "@/components/ui/table";
@@ -1432,11 +1433,17 @@ const UsersPage = () => {
   // standard set-password email; the link lands on /auth/reset-password.
   const [resetSending, setResetSending] = useState<string | null>(null);
 
+  // 12 Dec 2026: Supabase Auth asks for a CAPTCHA token on reset requests when CAPTCHA
+  // is on, so the request is confirmed in a small dialog that holds the widget.
+  const [resetTarget, setResetTarget] = useState<{ id: string; email: string } | null>(null);
+  const [resetCaptcha, setResetCaptcha] = useState("");
+
   // Reset password
-  const handleResetPassword = async (email: string) => {
+  const handleResetPassword = async (email: string, captchaToken = "") => {
     try {
       const { error } = await supabase.auth.resetPasswordForEmail(email, {
         redirectTo: `${window.location.origin}/auth/reset-password`,
+        ...(captchaToken ? { captchaToken } : {}),
       });
       if (error) throw error;
       toast.success(`Set-password email sent to ${email}.`);
@@ -1636,7 +1643,7 @@ const UsersPage = () => {
                                 title="Send set-password email (resends an expired invitation)"
                                 aria-label={`Send set-password email to ${user.email}`}
                                 className="rounded p-1.5 text-slate-400 hover:bg-purple-50 hover:text-purple-500 transition-colors"
-                                onClick={async () => { setResetSending(user.id); try { await handleResetPassword(user.email); } finally { setResetSending(null); } }}
+                                onClick={() => { setResetCaptcha(""); setResetTarget({ id: user.id, email: user.email }); }}
                                 disabled={resetSending === user.id}
                               >
                                 <Send className="h-4 w-4" />
@@ -1736,6 +1743,31 @@ const UsersPage = () => {
         tenantId={church.tenantId}
         onClose={() => setFineTuneUser(null)}
       />
+      <Dialog open={!!resetTarget} onOpenChange={(o) => { if (!o) setResetTarget(null); }}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>Send set-password email</DialogTitle>
+            <DialogDescription>
+              {resetTarget?.email} will get an email with a link to set a new password. It also works as a new invitation if the first one expired.
+            </DialogDescription>
+          </DialogHeader>
+          {resetTarget && <Turnstile onToken={setResetCaptcha} action="staff-password-reset" />}
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setResetTarget(null)}>Cancel</Button>
+            <Button
+              data-testid="send-reset-email"
+              disabled={!resetTarget || resetSending === resetTarget.id || (captchaRequired() && !resetCaptcha)}
+              onClick={async () => {
+                if (!resetTarget) return;
+                setResetSending(resetTarget.id);
+                try { await handleResetPassword(resetTarget.email, resetCaptcha); setResetTarget(null); } finally { setResetSending(null); setResetCaptcha(""); }
+              }}
+            >
+              {resetSending ? "Sending…" : "Send email"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </>
   );
 };

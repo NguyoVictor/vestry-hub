@@ -1,6 +1,7 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { Button } from "@/components/ui/button";
+import { Turnstile, captchaRequired, type TurnstileHandle } from "@/components/auth/Turnstile";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -15,6 +16,8 @@ import { toUserFacingError } from "@/lib/userFacingError";
 const SignUp = () => {
   const navigate = useNavigate();
   const [fullName, setFullName] = useState("");
+  const [captchaToken, setCaptchaToken] = useState("");
+  const captcha = useRef<TurnstileHandle>(null);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
@@ -48,8 +51,10 @@ const SignUp = () => {
       options: {
         data: { full_name: fullName },
         emailRedirectTo: window.location.origin + "/auth/callback",
+        ...(captchaToken ? { captchaToken } : {}),
       },
     });
+    captcha.current?.reset();
     setLoading(false);
     if (error) {
       toast.error(toUserFacingError(error));
@@ -153,9 +158,11 @@ const SignUp = () => {
             </label>
           </div>
 
+          <Turnstile ref={captcha} onToken={setCaptchaToken} action="sign-up" />
+
           <Button
             type="submit"
-            disabled={loading}
+            disabled={loading || (captchaRequired() && !captchaToken)}
             className="w-full bg-gradient-to-r from-accent to-primary text-primary-foreground"
           >
             {loading ? "Creating account…" : "Create Account"}

@@ -43,6 +43,8 @@ Deno.serve(async (req) => {
     const body = await req.json().catch(() => null);
     const email = typeof body?.email === "string" ? body.email.trim().toLowerCase() : "";
     const churchCode = typeof body?.churchCode === "string" ? body.churchCode.trim().toUpperCase() : "";
+    // 12 Dec 2026: passed through to Supabase Auth, which checks it when CAPTCHA is on.
+    const captchaToken = typeof body?.captchaToken === "string" ? body.captchaToken.slice(0, 4096) : "";
     if (!EMAIL_RE.test(email) || email.length > 254 || !CODE_RE.test(churchCode)) {
       return reply({ error: "invalid_request" }, 400);
     }
@@ -72,7 +74,7 @@ Deno.serve(async (req) => {
     const authClient = createClient(url, anonKey, { auth: { persistSession: false, autoRefreshToken: false } });
     const { error } = await authClient.auth.signInWithOtp({
       email,
-      options: { shouldCreateUser: false },
+      options: { shouldCreateUser: false, ...(captchaToken ? { captchaToken } : {}) },
     });
     if (error) console.error("member-otp-request: OTP send failed", error.status ?? "unknown");
     return await generic();

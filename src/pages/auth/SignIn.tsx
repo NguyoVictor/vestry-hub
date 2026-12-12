@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -9,6 +9,7 @@ import { Eye, EyeOff, ArrowRight, LinkIcon } from "lucide-react";
 import AuthLayout from "@/components/auth/AuthLayout";
 import { captureEvent, identifyUser } from "@/lib/monitoring";
 import { toUserFacingError } from "@/lib/userFacingError";
+import { Turnstile, captchaRequired, type TurnstileHandle } from "@/components/auth/Turnstile";
 
 const SignIn = () => {
   const navigate = useNavigate();
@@ -16,11 +17,14 @@ const SignIn = () => {
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
+  const [captchaToken, setCaptchaToken] = useState("");
+  const captcha = useRef<TurnstileHandle>(null);
 
   const handleSignIn = async (e: React.FormEvent) => {
     e.preventDefault();
     setLoading(true);
-    const { data, error } = await supabase.auth.signInWithPassword({ email, password });
+    const { data, error } = await supabase.auth.signInWithPassword({ email, password, options: captchaToken ? { captchaToken } : undefined });
+    captcha.current?.reset(); // tokens are single-use
     
     // Phase 5 (E7): sign-in is recorded server-side (record_staff_sign_in) on
     // success only. Browser-side login_events/security_alerts writes were
@@ -122,9 +126,11 @@ const SignIn = () => {
             </div>
           </div>
 
+          <Turnstile ref={captcha} onToken={setCaptchaToken} action="staff-sign-in" />
+
           <Button
             type="submit"
-            disabled={loading}
+            disabled={loading || (captchaRequired() && !captchaToken)}
             className="w-full bg-gradient-to-r from-accent to-primary text-primary-foreground"
           >
             {loading ? "Signing in…" : "Sign In"}

@@ -1,4 +1,5 @@
 import { useState, useEffect } from "react";
+import { Turnstile, captchaRequired } from "@/components/auth/Turnstile";
 import { Helmet } from "react-helmet-async";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { motion } from "framer-motion";
@@ -28,6 +29,7 @@ export default function MemberLoginPage() {
   const [church, setChurch] = useState<{ name: string; logo: string | null } | null>(null);
   const [lookingUp, setLookingUp] = useState(false);
   const [verificationSent, setVerificationSent] = useState(false);
+  const [captchaToken, setCaptchaToken] = useState("");
   const [otp, setOtp] = useState("");
 
   // Prefill the code from the URL, but perform the same debounced lookup
@@ -75,7 +77,8 @@ export default function MemberLoginPage() {
     setLoading(true);
     try {
       if (!verificationSent) {
-        const sent = await sendExistingMemberOtp(supabase, email, churchCode);
+        const sent = await sendExistingMemberOtp(supabase, email, churchCode, captchaToken);
+        setCaptchaToken(""); // single-use; the widget is shown again if they change details
         if (!sent) {
           toast.error("Unable to send a sign-in code. Check your details or contact your church admin.");
           return;
@@ -233,6 +236,8 @@ export default function MemberLoginPage() {
                 </p>
               </div>
 
+              {!verificationSent && <Turnstile onToken={setCaptchaToken} action="member-code" />}
+
               {verificationSent && (
                 <div className="space-y-1.5">
                   <Label htmlFor="member-email-otp" className="text-sm font-medium text-slate-700">
@@ -265,7 +270,7 @@ export default function MemberLoginPage() {
               <Button
                 type="submit"
                 className="w-full h-12 text-white font-medium transition-all duration-200 border-0 shadow-none"
-                disabled={loading || !normalizeMemberEmail(email) || !isValidChurchCode(churchCode) || (verificationSent && !isValidMemberOtp(otp))}
+                disabled={loading || !normalizeMemberEmail(email) || !isValidChurchCode(churchCode) || (verificationSent && !isValidMemberOtp(otp)) || (!verificationSent && captchaRequired() && !captchaToken)}
                 style={{
                   borderRadius: 8,
                   background: loading || !email || !isValidChurchCode(churchCode) || (verificationSent && !isValidMemberOtp(otp)) ? "rgba(61,28,142,0.45)" : PRIMARY,

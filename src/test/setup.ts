@@ -1,4 +1,8 @@
 import "@testing-library/jest-dom";
+import { vi } from "vitest";
+
+// Tests do not depend on a developer's .env.local: CAPTCHA is off unless a test turns it on.
+vi.stubEnv("VITE_TURNSTILE_SITE_KEY", "");
 
 Object.defineProperty(window, "matchMedia", {
   writable: true,

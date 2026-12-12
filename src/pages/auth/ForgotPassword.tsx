@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -9,11 +9,14 @@ import { ArrowRight, ArrowLeft, Mail, CheckCircle } from "lucide-react";
 import AuthLayout from "@/components/auth/AuthLayout";
 import { motion } from "motion/react";
 import { toUserFacingError } from "@/lib/userFacingError";
+import { Turnstile, captchaRequired, type TurnstileHandle } from "@/components/auth/Turnstile";
 
 const ForgotPassword = () => {
   const [email, setEmail] = useState("");
   const [loading, setLoading] = useState(false);
   const [emailSent, setEmailSent] = useState(false);
+  const [captchaToken, setCaptchaToken] = useState("");
+  const captcha = useRef<TurnstileHandle>(null);
 
   const handleForgotPassword = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -21,8 +24,9 @@ const ForgotPassword = () => {
     
     const { error } = await supabase.auth.resetPasswordForEmail(email, {
       redirectTo: `${window.location.origin}/auth/reset-password`,
+      ...(captchaToken ? { captchaToken } : {}),
     });
-    
+    captcha.current?.reset();
     setLoading(false);
     
     if (error) {
@@ -126,9 +130,11 @@ const ForgotPassword = () => {
             />
           </div>
 
+          <Turnstile ref={captcha} onToken={setCaptchaToken} action="password-reset" />
+
           <Button
             type="submit"
-            disabled={loading}
+            disabled={loading || (captchaRequired() && !captchaToken)}
             className="w-full bg-gradient-to-r from-accent to-primary text-primary-foreground"
           >
             {loading ? "Sending reset link..." : "Send Reset Link"}
