@@ -456,17 +456,11 @@ function SignModal({
       if (error) throw error;
 
       // Send notification email
-      await supabase.functions.invoke("legal-signature-notify", {
-        body: {
-          agreementName: agreement.title,
-          churchName,
-          signerName: signerName.trim(),
-          signerTitle: signerTitle.trim(),
-          signerEmail: email.trim(),
-          signedAt: new Date().toLocaleString("en-GB", { timeZone: "Africa/Nairobi" }),
-          ipAddress: null,
-        },
+      // The team is told from the saved signature; a failed email does not undo the signature.
+      const { error: notifyError } = await supabase.functions.invoke("legal-signature-notify", {
+        body: { tenantId, agreementKey: agreement.key },
       });
+      if (notifyError) console.warn("legal-signature-notify failed");
 
       toast.success("✅ Agreement signed successfully. Your signature has been recorded.");
       onSigned(agreement.key as AgreementKey);

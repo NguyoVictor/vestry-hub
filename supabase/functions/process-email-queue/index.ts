@@ -2,6 +2,12 @@ import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "jsr:@supabase/supabase-js@2";
 import { buildBrandedEmail } from "../_shared/branded-email.ts";
 import { replacePlaceholders, getMemberPlaceholderData, type PlaceholderData } from "../_shared/placeholder-replacer.ts";
+import { escapeHtml, senderFrom } from "../_shared/message-allowance.ts";
+import { isScheduledWorker } from "../_shared/worker-auth.ts";
+
+// 12 Dec 2026: bodies are plain text from the composer, so the whole text (including
+// member names placed into it) is escaped; the sender name is cleaned; attachments
+// are only this church's own uploads (checked again here, as well as on enqueue).
 
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), {
   status,
@@ -9,24 +15,6 @@ const json = (body: unknown, status = 200) => new Response(JSON.stringify(body),
 });
 
 type QueueMessage = { msg_id: number; read_ct: number; message: { job_id?: string } };
-
-async function sha256Hex(value: string): Promise<string> {
-  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value));
-  return Array.from(new Uint8Array(digest)).map((byte) => byte.toString(16).padStart(2, "0")).join("");
-}
-
-async function authorizeWorker(req: Request, serviceClient: ReturnType<typeof createClient>): Promise<boolean> {
-  const token = (req.headers.get("x-vestry-worker-token") || "").trim();
-  if (!token) return false;
-  const tokenHash = await sha256Hex(token);
-  const { data, error } = await serviceClient
-    .from("internal_worker_auth")
-    .select("worker_name")
-    .eq("worker_name", "communication_queue")
-    .eq("token_hash", tokenHash)
-    .maybeSingle();
-  return !error && Boolean(data);
-}
 
 async function sendResend(apiKey: string, body: Record<string, unknown>) {
   const response = await fetch("https://api.resend.com/emails", {
@@ -44,7 +32,7 @@ Deno.serve(async (req: Request) => {
   const supabase = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, {
     auth: { autoRefreshToken: false, persistSession: false },
   });
-  if (!(await authorizeWorker(req, supabase))) return json({ error: "unauthorized" }, 401);
+  if (!(await isScheduledWorker(req, supabase))) return json({ error: "unauthorized" }, 401);
 
   const apiKey = Deno.env.get("RESEND_API_KEY");
   if (!apiKey) return json({ error: "RESEND_API_KEY not configured" }, 500);
@@ -118,20 +106,23 @@ Deno.serve(async (req: Request) => {
             } : {}),
           };
 
-      const subject = payload.is_test ? "Test Email - Vestry Hub" : replacePlaceholders(payload.subject || "", placeholderData);
+      const subject = (payload.is_test ? "Test Email - Vestry Hub" : replacePlaceholders(payload.subject || "", placeholderData)).replace(/[\r\n]/g, " ").slice(0, 300);
       const bodyHtml = payload.is_test
-        ? `<p>Hello ${payload.admin_first_name || "Admin"},</p><p>This is a test email from <strong>Vestry Hub</strong>.</p>`
-        : `<p>${replacePlaceholders(payload.body || "", placeholderData).replace(/\n/g, "<br/>")}</p>`;
+        ? `<p>Hello ${escapeHtml(payload.admin_first_name || "Admin")},</p><p>This is a test email from <strong>Vestry Hub</strong>.</p>`
+        : `<p>${escapeHtml(replacePlaceholders(payload.body || "", placeholderData)).replace(/\n/g, "<br/>")}</p>`;
       const html = await buildBrandedEmail({ tenantId: job.tenant_id, churchName, subject, bodyHtml, supabaseClient: supabase });
 
       try {
         const { response, data } = await sendResend(apiKey, {
-          from: `${churchName} <support@vestryhub.com>`,
+          from: senderFrom(churchName),
           to: [recipientRow.destination],
           subject,
           html,
           ...(Array.isArray(payload.attachments) && payload.attachments.length ? {
-            attachments: payload.attachments.map((att: any) => ({ filename: att.name, path: att.url })),
+            attachments: payload.attachments
+              .filter((att: any) => typeof att?.url === "string" && att.url.startsWith(`${(Deno.env.get("SUPABASE_URL") || "").replace(/\/+$/, "")}/storage/v1/object/public/church-assets/${job.tenant_id}/email-attachments/`))
+              .slice(0, 5)
+              .map((att: any) => ({ filename: String(att.name ?? "attachment").slice(0, 120), path: att.url })),
           } : {}),
         });
 

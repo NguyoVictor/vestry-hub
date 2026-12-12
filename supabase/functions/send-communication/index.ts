@@ -2,6 +2,24 @@ import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "jsr:@supabase/supabase-js@2";
 import { authorizeTenantActor } from "../_shared/authorize-tenant-actor.ts";
 
+// 12 Dec 2026 (before live email): a test email goes only to the signed-in person's own
+// address; attachments must be this church's uploads in church-assets; sizes are capped.
+const MAX_RECIPIENTS = 5000;
+const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+function cleanAttachments(list: unknown, tenantId: string): { name: string; url: string }[] | null {
+  if (!Array.isArray(list) || list.length === 0) return [];
+  if (list.length > 5) return null;
+  const prefix = `${(Deno.env.get("SUPABASE_URL") || "").replace(/\/+$/, "")}/storage/v1/object/public/church-assets/${tenantId}/email-attachments/`;
+  const out: { name: string; url: string }[] = [];
+  for (const a of list) {
+    const url = String((a as { url?: unknown })?.url ?? "");
+    if (!url.startsWith(prefix) || url.includes("..")) return null;
+    out.push({ name: String((a as { name?: unknown })?.name ?? "attachment").replace(/[\r\n/\\]/g, " ").slice(0, 120), url });
+  }
+  return out;
+}
+
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
@@ -41,20 +59,40 @@ Deno.serve(async (req: Request) => {
       { auth: { autoRefreshToken: false, persistSession: false } },
     );
 
+    let actor: { userId: string | null; serviceRole: boolean };
     try {
-      await authorizeTenantActor(req, supabase, tenant_id);
+      actor = await authorizeTenantActor(req, supabase, tenant_id);
     } catch (error) {
       return json({ error: String(error).includes("forbidden") ? "forbidden" : "unauthorized" }, String(error).includes("forbidden") ? 403 : 401);
     }
 
-    const normalizedRecipients = is_test
-      ? (admin_email ? [{ email: String(admin_email).trim().toLowerCase(), first_name: admin_first_name || "Admin", name: admin_first_name || "Admin" }] : [])
-      : (Array.isArray(recipients) ? recipients : [])
-          .filter((recipient) => recipient?.email)
-          .map((recipient) => ({ ...recipient, email: String(recipient.email).trim().toLowerCase() }));
+    // A test email goes to the person sending it, never to an address from the request.
+    let testRecipient: { email: string; first_name: string; name: string } | null = null;
+    if (is_test) {
+      if (!actor.userId) return json({ error: "test_requires_user" }, 400);
+      const { data: me } = await supabase.from("users").select("email, first_name").eq("id", actor.userId).maybeSingle();
+      if (!me?.email) return json({ error: "Your account has no email address." }, 400);
+      testRecipient = { email: String(me.email).trim().toLowerCase(), first_name: me.first_name || "Admin", name: me.first_name || "Admin" };
+    }
+    void admin_email;
 
-    if (normalizedRecipients.length === 0) return json({ error: is_test ? "admin_email is required" : "recipients array is required" }, 400);
+    const normalizedRecipients = testRecipient ? [testRecipient]
+      : (Array.isArray(recipients) ? recipients : [])
+          .filter((recipient) => recipient?.email && EMAIL.test(String(recipient.email).trim()))
+          .map((recipient) => ({
+            email: String(recipient.email).trim().toLowerCase(),
+            first_name: String(recipient.first_name ?? "").slice(0, 80),
+            last_name: String(recipient.last_name ?? "").slice(0, 80),
+            name: String(recipient.name ?? "").slice(0, 160),
+          }));
+
+    if (normalizedRecipients.length === 0) return json({ error: "recipients array is required" }, 400);
+    if (normalizedRecipients.length > MAX_RECIPIENTS) return json({ error: `At most ${MAX_RECIPIENTS} recipients per message.` }, 400);
     if (!is_test && (!subject || !body)) return json({ error: "subject and body are required" }, 400);
+    if (String(subject ?? "").length > 300 || String(body ?? "").length > 50000) return json({ error: "The subject or message is too long." }, 400);
+    const cleanFiles = cleanAttachments(attachments, String(tenant_id));
+    if (cleanFiles === null) return json({ error: "Attachments must be files uploaded from this church (at most 5)." }, 400);
+    if (schedule_at && isNaN(Date.parse(String(schedule_at)))) return json({ error: "schedule_at is not a valid date" }, 400);
 
     const queuedPayload = {
       tenant_id,
@@ -62,9 +100,9 @@ Deno.serve(async (req: Request) => {
       subject: is_test ? "Test Email - Vestry Hub" : subject,
       body: is_test ? null : body,
       recipients: normalizedRecipients,
-      attachments,
+      attachments: cleanFiles,
       is_test: Boolean(is_test),
-      admin_first_name: admin_first_name || null,
+      admin_first_name: testRecipient?.first_name ?? admin_first_name ?? null,
       event_data: event_data || null,
       giving_data: giving_data || null,
     };

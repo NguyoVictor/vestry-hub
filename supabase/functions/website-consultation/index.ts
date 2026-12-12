@@ -1,33 +1,47 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "jsr:@supabase/supabase-js@2";
-import { buildBrandedEmail } from "../_shared/buildBrandedEmail.ts";
+import { NotifyError, clip, detailsTable, notifyTeam, requireChurchStaff, teamCors, teamErrorResponse, teamJson } from "../_shared/team-notify.ts";
 
-const corsHeaders = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type" };
+// 12 Dec 2026: was open to anyone (any church id, any text, written with the service
+// key) and sent from an unverified domain. Now: staff of the church; input checked and
+// capped; the request is saved even if the email cannot be sent.
+
+const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 Deno.serve(async (req: Request) => {
-  if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
+  if (req.method === "OPTIONS") return new Response("ok", { headers: teamCors });
+  if (req.method !== "POST") return teamJson({ error: "method_not_allowed" }, 405);
   try {
-    const supabase = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
-    const body = await req.json();
-    const { tenantId, contactName, churchName, email, phone, message } = body;
-    const { error: dbError } = await supabase.from("website_consultation_requests").insert({ tenant_id: tenantId || null, contact_name: contactName, church_name: churchName || null, email, phone: phone || null, message: message || null });
-    if (dbError) throw dbError;
-    const resendKey = Deno.env.get("RESEND_API_KEY");
-    if (resendKey) {
-      const bodyText = `New website consultation request received.\n\nContact: ${contactName}\nChurch: ${churchName || "\u2014"}\nEmail: ${email}\nPhone: ${phone || "\u2014"}\n\nMessage:\n${message || "No message provided"}`;
-      const { html, subject } = await buildBrandedEmail(tenantId ?? "system", {
-        subject: `New Website Consultation Request \u2014 ${churchName || contactName}`,
-        body: bodyText,
-        churchName: churchName ?? "Vestry Hub",
+    const body = await req.json().catch(() => ({}));
+    const db = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, { auth: { autoRefreshToken: false, persistSession: false } });
+    const { tenant } = await requireChurchStaff(req, db, body?.tenantId);
+    const contactName = clip(body?.contactName, 120);
+    const email = clip(body?.email, 200);
+    const phone = clip(body?.phone, 40);
+    const churchName = clip(body?.churchName, 160) || tenant.name;
+    const message = String(body?.message ?? "").trim().slice(0, 4000);
+    if (!contactName || !EMAIL.test(email)) throw new NotifyError("invalid_input", 400, "Please give your name and a valid email.");
+
+    const { error } = await db.from("website_consultation_requests").insert({
+      tenant_id: tenant.id, contact_name: contactName, church_name: churchName, email, phone: phone || null, message: message || null,
+    });
+    if (error) throw error;
+
+    let emailed = true;
+    try {
+      await notifyTeam(db, {
+        subject: `New website consultation request - ${clip(churchName, 80)}`,
+        replyTo: email,
+        bodyHtml: `<h2 style="margin:0 0 16px;">New website consultation request</h2>${detailsTable([
+          ["Contact", contactName], ["Church", churchName], ["Church ID", tenant.id], ["Email", email], ["Phone", phone], ["Message", message || "No message"],
+        ])}`,
       });
-      await fetch("https://api.resend.com/emails", {
-        method: "POST",
-        headers: { "Authorization": `Bearer ${resendKey}`, "Content-Type": "application/json" },
-        body: JSON.stringify({ from: "Vestry Hub <noreply@vestry.app>", to: ["victornguyodev@gmail.com"], subject, html }),
-      });
+    } catch (e) {
+      emailed = false;
+      console.error("website-consultation: saved, email not sent", e instanceof NotifyError ? e.code : e);
     }
-    return new Response(JSON.stringify({ success: true }), { headers: { ...corsHeaders, "Content-Type": "application/json" } });
-  } catch (err: unknown) {
-    return new Response(JSON.stringify({ error: (err as Error).message }), { status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" } });
+    return teamJson({ success: true, emailed });
+  } catch (err) {
+    return teamErrorResponse("website-consultation", err);
   }
 });

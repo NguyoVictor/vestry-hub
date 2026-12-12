@@ -30,7 +30,24 @@ test("scheduled automations enter the same queue path", () => {
 
 test('email worker authenticates scheduled calls with a dedicated Vault worker token instead of JWT gateway auth', () => {
   const config = fs.readFileSync('supabase/config.toml', 'utf8');
-  assert.match(worker, /x-vestry-worker-token/);
-  assert.match(worker, /internal_worker_auth/);
+  const workerAuth = fs.readFileSync('supabase/functions/_shared/worker-auth.ts', 'utf8');
+  assert.match(worker, /isScheduledWorker\(req, supabase\)/);
+  assert.match(workerAuth, /x-vestry-worker-token/);
+  assert.match(workerAuth, /internal_worker_auth/);
+  assert.match(automations, /isScheduledWorker\(req, supabase\)/);
+  const cron = fs.readFileSync('supabase/migrations/20261212120000_email_queue_cron_own_project.sql', 'utf8');
+  assert.match(cron, /vestry_functions_base_url/);
+  assert.doesNotMatch(cron.replace(/^--.*$/gm, ''), /crjdsxxkspvdwknrmijs/); // no hard-coded project
   assert.match(config, /\[functions\.process-email-queue\][\s\S]*?verify_jwt\s*=\s*false/);
+});
+
+test("12 Dec: test emails go to the sender, attachments are the church's own, text is escaped", () => {
+  assert.match(enqueue, /test_requires_user/);
+  assert.match(enqueue, /from\("users"\)\.select\("email, first_name"\)\.eq\("id", actor\.userId\)/);
+  assert.doesNotMatch(enqueue, /admin_email \? \[/);
+  assert.match(enqueue, /church-assets\/\$\{tenantId\}\/email-attachments\//);
+  assert.match(enqueue, /MAX_RECIPIENTS/);
+  assert.match(worker, /escapeHtml\(replacePlaceholders\(payload\.body/);
+  assert.match(worker, /from: senderFrom\(churchName\)/);
+  assert.match(worker, /church-assets\/\$\{job\.tenant_id\}\/email-attachments\//);
 });

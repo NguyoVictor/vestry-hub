@@ -1,54 +1,37 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "jsr:@supabase/supabase-js@2";
-import { buildBrandedEmail } from "../_shared/branded-email.ts";
+import { ADMIN_ROLES, NotifyError, clip, detailsTable, notifyTeam, requireChurchStaff, teamCors, teamErrorResponse, teamJson } from "../_shared/team-notify.ts";
 
-const corsHeaders = {
-  "Access-Control-Allow-Origin": "*",
-  "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
-};
+// 12 Dec 2026: was open to anyone and emailed whatever the browser sent. Now: a church
+// admin of the church, and the details come from the saved signature (legal_signatures).
 
 Deno.serve(async (req: Request) => {
-  if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
+  if (req.method === "OPTIONS") return new Response("ok", { headers: teamCors });
+  if (req.method !== "POST") return teamJson({ error: "method_not_allowed" }, 405);
   try {
-    const supabase = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
-    const body = await req.json();
-    const { agreementName, churchName, signerName, signerTitle, signerEmail, signedAt, ipAddress } = body;
+    const body = await req.json().catch(() => ({}));
+    const db = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, { auth: { autoRefreshToken: false, persistSession: false } });
+    const { tenant } = await requireChurchStaff(req, db, body?.tenantId, ADMIN_ROLES);
+    const agreementKey = clip(body?.agreementKey, 100);
+    if (!agreementKey) throw new NotifyError("agreement_required", 400);
 
-    const resendKey = Deno.env.get("RESEND_API_KEY");
-    if (!resendKey) throw new Error("Email service not configured");
+    const { data: sig } = await db.from("legal_signatures")
+      .select("agreement_name, signer_name, signer_title, signer_email, signed_at, signature_type")
+      .eq("tenant_id", tenant.id).eq("agreement_key", agreementKey).maybeSingle();
+    if (!sig) throw new NotifyError("not_found", 404, "No signature was found for this agreement.");
 
-    const subject = `[Legal Signature] ${agreementName} - ${churchName}`;
-    const bodyHtml = `
-      <h2 style="margin:0 0 16px;">Legal Agreement Digitally Signed</h2>
-      <table style="border-collapse:collapse;width:100%;font-size:14px;">
-        <tr><td style="padding:8px;font-weight:600;border:1px solid #e2e8f0;background:#f8fafc;">Agreement</td><td style="padding:8px;border:1px solid #e2e8f0;">${agreementName}</td></tr>
-        <tr><td style="padding:8px;font-weight:600;border:1px solid #e2e8f0;background:#f8fafc;">Church</td><td style="padding:8px;border:1px solid #e2e8f0;">${churchName}</td></tr>
-        <tr><td style="padding:8px;font-weight:600;border:1px solid #e2e8f0;background:#f8fafc;">Signed By</td><td style="padding:8px;border:1px solid #e2e8f0;">${signerName}</td></tr>
-        <tr><td style="padding:8px;font-weight:600;border:1px solid #e2e8f0;background:#f8fafc;">Title</td><td style="padding:8px;border:1px solid #e2e8f0;">${signerTitle}</td></tr>
-        <tr><td style="padding:8px;font-weight:600;border:1px solid #e2e8f0;background:#f8fafc;">Email</td><td style="padding:8px;border:1px solid #e2e8f0;">${signerEmail}</td></tr>
-        <tr><td style="padding:8px;font-weight:600;border:1px solid #e2e8f0;background:#f8fafc;">Signed At</td><td style="padding:8px;border:1px solid #e2e8f0;">${signedAt}</td></tr>
-        <tr><td style="padding:8px;font-weight:600;border:1px solid #e2e8f0;background:#f8fafc;">IP Address</td><td style="padding:8px;border:1px solid #e2e8f0;">${ipAddress || "—"}</td></tr>
-      </table>
-      <p style="margin-top:16px;color:#64748b;">Please retain this record for legal purposes.</p>
-    `;
-
-    const html = await buildBrandedEmail({
-      tenantId: "admin",
-      churchName: "Vestry Hub",
-      subject,
-      bodyHtml,
-      supabaseClient: supabase,
+    const signedAt = new Date(sig.signed_at).toLocaleString("en-GB", { timeZone: "Africa/Nairobi" });
+    await notifyTeam(db, {
+      subject: `[Legal Signature] ${clip(sig.agreement_name, 80)} - ${clip(tenant.name, 80)}`,
+      replyTo: sig.signer_email,
+      bodyHtml: `<h2 style="margin:0 0 16px;">Legal agreement signed</h2>${detailsTable([
+        ["Agreement", sig.agreement_name], ["Church", tenant.name], ["Church ID", tenant.id],
+        ["Signed by", sig.signer_name], ["Title", sig.signer_title], ["Email", sig.signer_email],
+        ["Signature", sig.signature_type], ["Signed at (Nairobi)", signedAt],
+      ])}<p style="margin-top:16px;color:#64748b;">Please keep this record for legal purposes.</p>`,
     });
-
-    const res = await fetch("https://api.resend.com/emails", {
-      method: "POST",
-      headers: { "Authorization": `Bearer ${resendKey}`, "Content-Type": "application/json" },
-      body: JSON.stringify({ from: "Vestry Hub <noreply@vestry.app>", to: ["victornguyodev@gmail.com"], subject, html }),
-    });
-    if (!res.ok) throw new Error(await res.text());
-
-    return new Response(JSON.stringify({ success: true }), { headers: { ...corsHeaders, "Content-Type": "application/json" } });
-  } catch (err: unknown) {
-    return new Response(JSON.stringify({ error: (err as Error).message }), { status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" } });
+    return teamJson({ success: true });
+  } catch (err) {
+    return teamErrorResponse("legal-signature-notify", err);
   }
 });

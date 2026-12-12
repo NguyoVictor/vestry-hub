@@ -28,13 +28,7 @@ export default function Privacy() {
     setSubmitting(true);
     try {
       const { error } = await supabase.functions.invoke("data-download-request", {
-        body: {
-          churchName: churchName ?? "Unknown Church",
-          adminName,
-          adminEmail: userEmail ?? "—",
-          adminPhone: "—",
-          submittedAt: new Date().toLocaleString("en-GB", { timeZone: "Africa/Nairobi" }),
-        },
+        body: { tenantId },
       });
       if (error) throw error;
       setDownloadModalOpen(false);

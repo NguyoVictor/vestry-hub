@@ -3,6 +3,10 @@ project_id = "xwbajophstetbnnemsyq"
 [functions.process-email-queue]
 verify_jwt = false
 
+# Checks the cron worker token or a church admin itself (12 Dec 2026).
+[functions.process-email-automations]
+verify_jwt = false
+
 [functions.process-sms-queue]
 verify_jwt = false
 
