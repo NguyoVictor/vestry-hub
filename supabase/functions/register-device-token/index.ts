@@ -4,16 +4,26 @@ import { createClient } from "jsr:@supabase/supabase-js@2";
 const corsHeaders = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type" };
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { ...corsHeaders, "Content-Type": "application/json" } });
 
+// 12 Dec 2026: member sessions are stored as "sha256:<hex>" (member-login), so the raw
+// token from the browser must be hashed before it can match; before this, no member could
+// register a device. Tokens and device types are also bounded.
+async function hashSessionToken(token: string): Promise<string> {
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(token));
+  return `sha256:${Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, "0")).join("")}`;
+}
+const DEVICE_TYPES = new Set(["web", "android", "ios"]);
+
 Deno.serve(async (req: Request) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
   if (req.method !== "POST") return json({ error: "method_not_allowed" }, 405);
   try {
     const { tenant_id, user_id, token, device_type = "web", member_session_token } = await req.json();
     if (!tenant_id || !user_id || !token) return json({ error: "missing_fields" }, 400);
+    if (String(token).length > 4096 || !DEVICE_TYPES.has(String(device_type))) return json({ error: "invalid_fields" }, 400);
     const supabase = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, { auth: { autoRefreshToken: false, persistSession: false } });
     let authorized = false;
     if (member_session_token) {
-      const { data: session } = await supabase.from("member_sessions").select("member_id, tenant_id, expires_at").eq("member_id", String(user_id)).eq("tenant_id", String(tenant_id)).eq("session_token", String(member_session_token)).gt("expires_at", new Date().toISOString()).maybeSingle();
+      const { data: session } = await supabase.from("member_sessions").select("member_id, tenant_id, expires_at").eq("member_id", String(user_id)).eq("tenant_id", String(tenant_id)).eq("session_token", await hashSessionToken(String(member_session_token))).gt("expires_at", new Date().toISOString()).maybeSingle();
       if (session) {
         const { data: member } = await supabase.from("members").select("id, tenant_id, status, membership_status").eq("id", String(user_id)).eq("tenant_id", String(tenant_id)).maybeSingle();
         authorized = Boolean(member && member.status?.toLowerCase() !== "inactive" && member.membership_status !== "Pending Approval");
