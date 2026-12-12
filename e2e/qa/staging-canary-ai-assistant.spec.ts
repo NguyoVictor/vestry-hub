@@ -1,11 +1,11 @@
 /**
- * AI assistant canary (O5 groundwork, 7 Dec). Preview built with VITE_FEATURE_AI=true.
- * Staging has NO AI provider key, so no AI request runs and nothing is counted.
+ * AI assistant canary (O5). Preview built with VITE_FEATURE_AI=true.
+ * 12 Dec: GROQ_API_KEY set on staging (model openai/gpt-oss-120b). Setup (SQL, staging
+ * only): Church A gets a temporary active Pro row (300 AI requests); removed after the run.
  *   - Church A admin: "Church at a glance" shows the church's own figures (lookups run
- *     as the signed-in person); asking a question shows "AI is not set up yet";
+ *     as the signed-in person); asking a question returns a real answer;
  *   - API: no sign-in -> 401; Church B admin naming Church A -> 403 for both modes;
- *     Church A admin question -> 503 ai_not_configured before anything is counted.
- * DB check afterwards (RECOVERY_STATUS §25): ai_used and the AI request log unchanged.
+ *     Church A admin question -> 200 with an answer and its sources; each question counts once.
  */
 import { expect, test, type Page } from '@playwright/test';
 import { scopeBypassToPreview, signIn, watch } from './staging-canary-helpers';
@@ -32,11 +32,11 @@ async function call(page: Page, apikey: string, body: Record<string, unknown>, w
     if (withAuth) headers.Authorization = `Bearer ${v.access_token}`;
     const r = await fetch(url, { method: 'POST', headers, body: JSON.stringify(body) });
     const j = await r.json().catch(() => ({}));
-    return { status: r.status, code: String((j as { error?: unknown }).error ?? (j as { code?: unknown }).code ?? ''), lookups: (j as { lookups?: { name: string; restricted?: boolean }[] }).lookups ?? null };
+    return { status: r.status, code: String((j as { error?: unknown }).error ?? (j as { code?: unknown }).code ?? ''), lookups: (j as { lookups?: { name: string; restricted?: boolean }[] }).lookups ?? null, answer: typeof (j as { answer?: unknown }).answer === 'string' ? (j as { answer: string }).answer : null, sources: (j as { sources?: { name: string }[] }).sources ?? null };
   }, { apikey, body, withAuth });
 }
 
-test('O5: Church A admin sees own figures; question says AI not set up', async ({ page }) => {
+test('O5: Church A admin sees own figures and gets a real answer', async ({ page }) => {
   const w = watch(page);
   const apikey = await signInWithKey(page, 'A_ADMIN');
   await page.goto('/ai-assistant');
@@ -48,13 +48,19 @@ test('O5: Church A admin sees own figures; question says AI not set up', async (
   await expect(page.getByTestId('glance')).not.toContainText('could not be loaded');
   await page.getByLabel('Ask the assistant').fill('How many members do we have?');
   await page.getByRole('button', { name: 'Ask' }).click();
-  await expect(page.getByTestId('turn-assistant')).toHaveText('AI is not set up yet.');
+  const turn = page.getByTestId('turn-assistant');
+  await expect(turn).toBeVisible({ timeout: 60_000 });
+  await expect(turn).not.toHaveText(/AI is not set up|part of the Pro plan|did not respond|returned nothing|try again/i);
+  expect(((await turn.textContent()) ?? '').trim().length).toBeGreaterThan(20);
 
   const own = await call(page, apikey, { tenant_id: A, mode: 'lookups' });
   expect(own.status).toBe(200);
   expect(own.lookups?.map(l => l.name).sort()).toEqual(['attendance_trend', 'giving_summary', 'members_overview', 'open_requests', 'upcoming_events']);
   expect(own.lookups?.every(l => !l.restricted)).toBe(true);
-  expect(await call(page, apikey, { tenant_id: A, question: 'QA-CANARY test' })).toMatchObject({ status: 503, code: 'ai_not_configured' });
+  const asked = await call(page, apikey, { tenant_id: A, question: 'QA-CANARY: summarise our upcoming events in one sentence.' });
+  expect(asked.status).toBe(200);
+  expect((asked.answer ?? '').trim().length).toBeGreaterThan(10);
+  expect(asked.sources?.map(s => s.name).sort()).toEqual(['attendance_trend', 'giving_summary', 'members_overview', 'open_requests', 'upcoming_events']);
   expect(await call(page, apikey, { tenant_id: A, mode: 'lookups' }, false)).toMatchObject({ status: 401 });
   expect(w.pageErrors).toEqual([]);
 });

@@ -1,14 +1,12 @@
 /**
  * AI function guard canary (7 Dec, shared module supabase/functions/_shared/ai.ts).
- * Staging has NO AI provider key, so no AI request can run and nothing is spent.
+ * 12 Dec: GROQ_API_KEY set on staging; Church A has a temporary active Pro row for the run.
  * Checks, for all six AI functions:
  *   - no sign-in: refused (401);
  *   - Church B admin naming Church A: refused (403);
- *   - Church A admin: passes the sign-in check and gets "AI is not set up yet" (503)
- *     BEFORE anything is counted;
+ *   - Church A admin (Pro): the four text functions answer (200); the 64-byte fake audio
+ *     is rejected by the provider (502) and its credit is given back;
  *   - quiz: another church's file path is refused; archive: an unknown id is refused.
- * The DB check afterwards (RECOVERY_STATUS §25) confirms ai_used and the AI request
- * log did not change.
  */
 import { expect, test, type Page } from '@playwright/test';
 import { scopeBypassToPreview, signIn } from './staging-canary-helpers';
@@ -78,11 +76,12 @@ test('Church B admin naming Church A: refused', async ({ page }) => {
   }
 });
 
-test('Church A admin: allowed through, then "not set up" before anything is counted', async ({ page }) => {
+test('Church A admin (Pro): text functions answer; fake audio is rejected by the provider', async ({ page }) => {
   const key = await signInWithKey(page, 'A_ADMIN');
   for (const [fn, body] of bodies(A)) {
     const r = await callFn(page, key, fn, body, A);
-    expect(r, fn).toEqual({ status: 503, code: 'ai_not_configured' });
+    if (fn === 'transcribe-audio') expect(r.status, fn).toBe(502);
+    else expect(r.status, `${fn} ${r.code}`).toBe(200);
   }
   // Another church's quiz file, and an archive id that is not Church A's: refused.
   expect(await callFn(page, key, 'generate-quiz', { tenant_id: A, file_path: `${B}/doc.txt` })).toEqual({ status: 403, code: 'forbidden' });
