@@ -29,7 +29,7 @@ _Last updated: 2026-12-07 (livestreaming rebuilt, older contract checks fixed, o
 | B3 | **Backfill member portal links** for pre-existing members (staging: 16 of 19 had none) | 🔧 tool ready: `member-portal-backfill` (dry-run default; church admin = own church; deployed + dry-run tested on staging: 1 linked / 2 candidates). Run in Gate B window after approval | Reviewed one-off or admin Retry per member; without it existing members can't sign in. |
 | B4 | Migration-history parity Production vs repo | ⬜ Gate B | |
 | B5 | Rollback snapshots for every trigger patch captured from Production before applying | ⬜ Gate B | Staging snapshots in `docs/recovery/rollback/`. |
-| B6 | Explain/clean the 20 Nov 04:55 UTC self-signup tenant on staging (not a canary) | 🔒 user | Not deleted; awaiting user confirmation of origin. |
+| B6 | Explain/clean the 20 Nov 04:55 UTC self-signup tenant on staging (not a canary) | ✅ closed | 14 Dec 2026: the user confirmed a team member created "One's Church" (d35fd549…); kept. |
 | B7 | Orphan `service_request_types` rows (7 on staging) for a deleted tenant; table has no FK to `tenants` | ⬜ cleanup | Decide FK + cleanup; check Production. |
 | B8 | **RLS-enabled tables with zero policies** (44 on staging; policies removed outside migrations). Run the same inventory on Production BEFORE applying `20261120140000`; Production may still have the old broad policies → review/replace rather than add alongside | 🔧 `docs/recovery/gate-b/preflight_production_readonly.sql` reports it (validated on staging) | Query in RECOVERY_STATUS §5. |
 

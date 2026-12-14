@@ -41,7 +41,10 @@ jobs:
         if: env.HAS_CF == 'true'
         # wrangler-action@v3 ran `npx wrangler@<ver>` without --yes and was
         # cancelled on every run since the secrets were added; call it directly.
-        run: npx --yes wrangler@4 versions upload --preview-alias recovery --env=""
+        # The Worker did not exist, so `versions upload` always failed. `deploy`
+        # creates it; wrangler.jsonc keeps workers.dev and preview URLs OFF until
+        # Cloudflare Access protects them (decision D1, 12 Dec 2026).
+        run: npx --yes wrangler@4 deploy --env=""
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
