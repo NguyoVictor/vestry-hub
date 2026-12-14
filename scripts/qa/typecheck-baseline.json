@@ -4,7 +4,6 @@
   "src/pages/communications/components/PremiumBroadcastsView.tsx": 37,
   "src/pages/communications/ComposeEmail.tsx": 16,
   "src/pages/communications/hooks/useCommunicationsStats.ts": 9,
-  "src/pages/communications/SmsCredits.tsx": 1,
   "src/pages/communications/WhatsAppCloudImpl.tsx": 1,
   "src/pages/media/GraphicsStudio.tsx": 1,
   "src/pages/Onboarding.tsx": 1

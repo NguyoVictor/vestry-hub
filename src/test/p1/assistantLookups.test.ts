@@ -131,7 +131,7 @@ describe("assistant quick reports", () => {
   });
 
   it("leaves out restricted or missing areas instead of inventing them", () => {
-    const t = computeTrends([{ name: "giving_summary", label: "Giving", restricted: true, reason: "no" }]);
+    const t = computeTrends([{ name: "giving_summary", restricted: true }]);
     expect(t).toEqual({});
   });
 

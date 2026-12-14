@@ -3,13 +3,15 @@
 //   check:    GET  /api/v1/messaging/authtest?project=…  (sends nothing)
 //   reports:  POST to our webhook, signed X-Sozuri-Signature: t=<unix>,v1=<hex HMAC-SHA256(t + "." + raw body)>
 // Keys come from Vault through sms_credentials_for_tenant and are never logged or returned.
-import type { SupabaseClient } from "jsr:@supabase/supabase-js@2";
+// A minimal client shape (not the jsr import) so the app's type check, which also
+// reads this file through src/test/p1/sozuri.test.ts, can resolve it.
+type RpcClient = { rpc(fn: string, args?: Record<string, unknown>): PromiseLike<{ data: unknown; error: unknown }> };
 
 const BASE = "https://sozuri.net/api";
 
 export type SozuriCreds = { project: string; api_key: string; sender_id: string; message_type: "transactional" | "promotional" };
 
-export async function churchSmsCreds(db: SupabaseClient, tenantId: string): Promise<SozuriCreds | null> {
+export async function churchSmsCreds(db: RpcClient, tenantId: string): Promise<SozuriCreds | null> {
   const { data, error } = await db.rpc("sms_credentials_for_tenant", { p_tenant_id: tenantId });
   if (error || !data || typeof data !== "object") return null;
   const c = data as Partial<SozuriCreds>;

@@ -113,6 +113,11 @@ jobs:
           fetch-depth: 0
       - name: Secret scan
         uses: gitleaks/gitleaks-action@v2
+        env:
+          # Without a token the action looks up the repo owner anonymously, hits
+          # GitHub's shared rate limit, then demands a paid licence (failed 3 of 11
+          # runs on 12 Dec 2026). Personal-account repos need no licence.
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
   platform-e2e:
     # Temporarily disabled: Production and Preview currently share the same Supabase project.
