@@ -16,10 +16,11 @@
     // Any path loads the app (same as vercel.json rewrites to /index.html).
     "not_found_handling": "single-page-application"
   },
-  // Staging copy: both public addresses stay OFF until Cloudflare Access protects
-  // them (decision D1, 12 Dec 2026). Turn on only after Access is enabled.
+  // Staging copy: workers.dev is ON because Cloudflare Access protects it (decision
+  // D1; Access enabled 15 Dec 2026). The deploy workflow checks that the address asks
+  // for Access and switches it off again if it does not. Preview URLs stay off.
   "preview_urls": false,
-  "workers_dev": false,
+  "workers_dev": true,
   "env": {
     "production": {
       "name": "vestry-hub-production",

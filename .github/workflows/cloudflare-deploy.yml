@@ -37,14 +37,43 @@ jobs:
         env:
           VITE_SUPABASE_URL: ${{ secrets.STAGING_SUPABASE_URL }}
           VITE_SUPABASE_PUBLISHABLE_KEY: ${{ secrets.STAGING_SUPABASE_PUBLISHABLE_KEY }}
+          # Staging only. Cloudflare's published always-pass Turnstile key (decision D8),
+          # required because staging Auth has CAPTCHA on. Not a secret.
+          VITE_TURNSTILE_SITE_KEY: 1x00000000000000000000AA
+          VITE_FEATURE_AI: "true"
+          VITE_FEATURE_MEDIA: "true"
+          VITE_FEATURE_LIVESTREAM: "true"
+          VITE_FEATURE_APP_EMAIL: "true"
+          VITE_FEATURE_SMS: "true"
       - name: Upload preview version (private behind Cloudflare Access)
         if: env.HAS_CF == 'true'
         # wrangler-action@v3 ran `npx wrangler@<ver>` without --yes and was
         # cancelled on every run since the secrets were added; call it directly.
-        # The Worker did not exist, so `versions upload` always failed. `deploy`
-        # creates it; wrangler.jsonc keeps workers.dev and preview URLs OFF until
-        # Cloudflare Access protects them (decision D1, 12 Dec 2026).
-        run: npx --yes wrangler@4 deploy --env=""
+        # `deploy` (not `versions upload`) also creates the Worker when missing.
+        # Fails closed: the address must redirect to Cloudflare Access (decision D1).
+        run: |
+          set -o pipefail
+          npx --yes wrangler@4 deploy --env="" | tee "$RUNNER_TEMP/deploy.txt"
+          url=$(grep -oE 'https://vestry-hub\.[a-z0-9-]+\.workers\.dev' "$RUNNER_TEMP/deploy.txt" | head -1 || true)
+          ok=no
+          if [ -n "$url" ]; then
+            for i in 1 2 3 4 5 6 7 8 9 10 11 12; do
+              out=$(curl -s -m 15 -o /dev/null -w '%{http_code} %{redirect_url}' "$url/" || true)
+              echo "check $i: $(echo "$out" | cut -c1-60)"
+              case "$out" in
+                30[1237]\ https://*.cloudflareaccess.com/*) ok=yes; break;;
+                200*) break;;
+              esac
+              sleep 10
+            done
+          fi
+          if [ "$ok" != yes ]; then
+            echo "::error::The staging address is not protected by Cloudflare Access. Switching it off."
+            sed -i '0,/"workers_dev": true/s//"workers_dev": false/' wrangler.jsonc
+            npx --yes wrangler@4 deploy --env=""
+            exit 1
+          fi
+          echo "Staging address is private behind Cloudflare Access."
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
