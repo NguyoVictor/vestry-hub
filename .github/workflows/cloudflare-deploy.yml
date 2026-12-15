@@ -31,6 +31,18 @@ jobs:
       - uses: actions/setup-node@v4
         if: env.HAS_CF == 'true'
         with: { node-version: 22, cache: npm }
+      # 15 Dec 2026: the STAGING_* secrets were never added, so the build succeeded with
+      # blank values and the deployed app could not start.
+      - name: Refuse a build that is not pointing at staging
+        if: env.HAS_CF == 'true'
+        env:
+          URL: ${{ secrets.STAGING_SUPABASE_URL }}
+          KEY: ${{ secrets.STAGING_SUPABASE_PUBLISHABLE_KEY }}
+        run: |
+          if [ "$URL" != "https://xwbajophstetbnnemsyq.supabase.co" ] || [ -z "$KEY" ]; then
+            echo "::error::STAGING_SUPABASE_URL or STAGING_SUPABASE_PUBLISHABLE_KEY is missing or wrong."
+            exit 1
+          fi
       - name: Build (staging database)
         if: env.HAS_CF == 'true'
         run: npm ci && npm run build
@@ -45,6 +57,7 @@ jobs:
           VITE_FEATURE_LIVESTREAM: "true"
           VITE_FEATURE_APP_EMAIL: "true"
           VITE_FEATURE_SMS: "true"
+          VITE_FEATURE_SENTRY_FEED: "true"
       - name: Upload preview version (private behind Cloudflare Access)
         if: env.HAS_CF == 'true'
         # wrangler-action@v3 ran `npx wrangler@<ver>` without --yes and was
