@@ -58,6 +58,7 @@ jobs:
           VITE_FEATURE_APP_EMAIL: "true"
           VITE_FEATURE_SMS: "true"
           VITE_FEATURE_SENTRY_FEED: "true"
+          VITE_FEATURE_PUSH: "true"
       - name: Upload preview version (private behind Cloudflare Access)
         if: env.HAS_CF == 'true'
         # wrangler-action@v3 ran `npx wrangler@<ver>` without --yes and was
