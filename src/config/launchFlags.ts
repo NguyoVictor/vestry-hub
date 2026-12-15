@@ -12,7 +12,7 @@ export const LAUNCH_FEATURES = {
   media: on(env.VITE_FEATURE_MEDIA),                    // Findings 12, 13, 15 + Graphics (Canva). Church Studio removed (product, Phase 7)
   livestream: on(env.VITE_FEATURE_LIVESTREAM),          // Finding 16
   appEmail: on(env.VITE_FEATURE_APP_EMAIL),             // Resend-backed app emails
-  sms: on(env.VITE_FEATURE_SMS),                        // Africa's Talking
+  sms: on(env.VITE_FEATURE_SMS),                        // Sozuri, one account per church
   push: on(env.VITE_FEATURE_PUSH),                      // FCM push notifications
   sentryFeed: on(env.VITE_FEATURE_SENTRY_FEED),         // Sentry issues inside the app
 } as const;
@@ -36,7 +36,7 @@ export const DEFERRED_PATHS: ReadonlyArray<[string, LaunchFeature]> = [
 export const FUNCTION_FEATURE: Readonly<Record<string, LaunchFeature>> = {
   "generate-ai-content": "ai", "generate-ai-email": "ai", "generate-sermon": "ai", "transcribe-audio": "ai",
   "process-sermon-archive": "ai", "generate-quiz": "ai", "ai-assistant": "ai",
-  "canva-api": "media", "canva-oauth": "media",
+  "canva-api": "media", "canva-oauth": "media", "canva-callback": "media",
   "send-communication": "appEmail", "send-member-welcome": "appEmail", "send-booking-confirmation": "appEmail",
   "legal-signature-notify": "appEmail", "data-download-request": "appEmail", "website-consultation": "appEmail",
   "process-email-automations": "appEmail", "send-bible-reminder": "appEmail",

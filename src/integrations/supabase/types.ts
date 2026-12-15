@@ -9225,8 +9225,6 @@ export type Database = {
       }
       sms_settings: {
         Row: {
-          at_api_key: string | null
-          at_username: string | null
           created_at: string | null
           id: string
           is_configured: boolean | null
@@ -9235,8 +9233,6 @@ export type Database = {
           updated_at: string | null
         }
         Insert: {
-          at_api_key?: string | null
-          at_username?: string | null
           created_at?: string | null
           id?: string
           is_configured?: boolean | null
@@ -9245,8 +9241,6 @@ export type Database = {
           updated_at?: string | null
         }
         Update: {
-          at_api_key?: string | null
-          at_username?: string | null
           created_at?: string | null
           id?: string
           is_configured?: boolean | null
@@ -11181,11 +11175,6 @@ export type Database = {
           afternoon_service_time: string
           allow_self_checkout: boolean
           app_slug: string | null
-          at_api_key: string | null
-          at_low_balance_alert: boolean
-          at_low_balance_threshold: number
-          at_sms_enabled: boolean
-          at_username: string | null
           auto_generate_member_ids: boolean
           average_attendance: number | null
           c2b_registered: boolean | null
@@ -11307,11 +11296,6 @@ export type Database = {
           afternoon_service_time?: string
           allow_self_checkout?: boolean
           app_slug?: string | null
-          at_api_key?: string | null
-          at_low_balance_alert?: boolean
-          at_low_balance_threshold?: number
-          at_sms_enabled?: boolean
-          at_username?: string | null
           auto_generate_member_ids?: boolean
           average_attendance?: number | null
           c2b_registered?: boolean | null
@@ -11433,11 +11417,6 @@ export type Database = {
           afternoon_service_time?: string
           allow_self_checkout?: boolean
           app_slug?: string | null
-          at_api_key?: string | null
-          at_low_balance_alert?: boolean
-          at_low_balance_threshold?: number
-          at_sms_enabled?: boolean
-          at_username?: string | null
           auto_generate_member_ids?: boolean
           average_attendance?: number | null
           c2b_registered?: boolean | null

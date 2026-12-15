@@ -34,6 +34,24 @@ describe('tenant secret columns (E5)', () => {
     }
   });
 
+  // 12 Dec 2026: a migration dropped tenants columns that this list (and the stale
+  // generated types) still named, so loading any church failed with 42703.
+  it('never asks for a tenants column that a migration dropped', () => {
+    const dir = resolve(root, 'supabase/migrations');
+    const state = new Map<string, boolean>();
+    for (const f of readdirSync(dir).filter((n) => n.endsWith('.sql')).sort()) {
+      const sql = readFileSync(join(dir, f), 'utf8').replace(/--.*$/gm, '');
+      for (const stmt of sql.matchAll(/alter\s+table\s+(?:if\s+exists\s+)?(?:only\s+)?(?:public\.)?tenants\b([^;]*);/gi)) {
+        for (const m of stmt[1].matchAll(/\b(add|drop)\s+column\s+(?:if\s+(?:not\s+)?exists\s+)?"?(\w+)"?/gi)) {
+          state.set(m[2], m[1].toLowerCase() === 'drop');
+        }
+      }
+    }
+    expect(state.get('at_sms_enabled')).toBe(true);
+    const asked = [...TENANT_SAFE_COLUMNS.split(','), ...TENANT_PUBLIC_COLUMNS.split(','), ...TENANT_SECRET_COLUMNS];
+    expect(asked.filter((c) => state.get(c))).toEqual([]);
+  });
+
   it('no browser code reads all columns of tenants / sms_settings / branches or a secret column', () => {
     const offenders: string[] = [];
     for (const f of walk(resolve(root, 'src'))) {

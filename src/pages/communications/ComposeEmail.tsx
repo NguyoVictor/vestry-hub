@@ -235,7 +235,7 @@ export default function ComposeEmail() {
     queryFn: async () => {
       const { data } = await supabase
         .from(TABLES.VISITORS)
-        .select("id, first_name, last_name, email, phone, status")
+        .select("id, first_name, last_name, email, phone, status:follow_up_status")
         .eq("tenant_id", tenantId)
         .order("first_name");
       return data || [];
