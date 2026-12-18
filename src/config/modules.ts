@@ -308,7 +308,7 @@ export function memberRuleForPath(pathname: string): { memberKey: MemberModuleKe
 
 export function isMemberPathEnabled(pathname: string, config: CanonicalModuleConfig): boolean {
   if (deferredFeatureForPath(pathname)) return false; // launch scope (src/config/launchFlags.ts)
-  if (pathname === "/member" || pathname === "/member/profile" || pathname === "/member/settings" || pathname === "/member/welcome") return true;
+  if (pathname === "/member" || pathname === "/member/profile" || pathname === "/member/settings" || pathname === "/member/notifications" || pathname === "/member/welcome") return true;
   const rule = memberRuleForPath(pathname);
   return rule ? config.admin[rule.adminKey] !== false && config.member_portal[rule.memberKey] !== false : true;
 }

@@ -8,7 +8,7 @@ import { useFcmToken } from "@/hooks/useFcmToken";
 import { cn } from "@/lib/utils";
 import {
   Home, Heart, CalendarDays, MessageCircle, User, BookOpen,
-  Megaphone, Users, LogOut, HandHeart, Quote, Baby, Clock, Target, Menu, Settings,
+  Megaphone, Users, LogOut, HandHeart, Quote, Baby, Clock, Target, Menu, Settings, Bell,
 } from "lucide-react";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { Button } from "@/components/ui/button";
@@ -45,7 +45,10 @@ const SIDEBAR_NAV = [
 
 // 18 Dec 2026: phones only had the bottom bar, so Settings, Profile and most
 // member pages had no link. "More" lists every page the church has switched on.
-const MORE_EXTRA = [{ path: "/member/profile", label: "Profile", icon: User }];
+const MORE_EXTRA = [
+  { path: "/member/profile", label: "Profile", icon: User },
+  { path: "/member/notifications", label: "Notifications", icon: Bell },
+];
 
 // ─── Layout ───────────────────────────────────────────────────────────────────
 
@@ -93,8 +96,8 @@ export function MemberPortalLayout() {
     
     // Handle different notification types
     if (notif.type === "broadcast") {
-      // For broadcast notifications, just mark as read and stay on current page
-      // The notification content is already visible in the dropdown
+      // 18 Dec 2026: open the notifications page, where the whole message shows.
+      navigate("/member/notifications");
       return;
     }
     
@@ -153,6 +156,7 @@ export function MemberPortalLayout() {
               notifications={notifications}
               onMarkAllRead={markAllRead}
               onNotificationClick={handleNotificationClick}
+              onSeeAll={() => navigate("/member/notifications")}
             />
           </div>
           <Button variant="ghost" size="sm" className="w-full justify-start gap-2 text-slate-500" onClick={signOut}>
@@ -180,6 +184,7 @@ export function MemberPortalLayout() {
             onMarkAllRead={markAllRead}
             onNotificationClick={handleNotificationClick}
             placement="down"
+            onSeeAll={() => navigate("/member/notifications")}
           />
         </header>
 

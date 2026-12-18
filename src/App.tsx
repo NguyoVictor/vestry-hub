@@ -70,6 +70,7 @@ const SuperAdminChurches = lazy(() => import("./pages/superadmin/SuperAdminChurc
 const SuperAdminStorageRequests = lazy(() => import("./pages/superadmin/SuperAdminStorageRequests"));
 const MemberProfilePage = lazy(() => import("./pages/member/MemberProfile"));
 const MemberSettingsPage = lazy(() => import("./pages/member/MemberSettings"));
+const MemberNotificationsPage = lazy(() => import("./pages/member/MemberNotifications"));
 const MemberEventsPage = lazy(() => import("./pages/member/MemberEvents").then(m => ({ default: m.MemberEvents })));
 const MemberEventDetailPage = lazy(() => import("./pages/member/MemberEvents").then(m => ({ default: m.MemberEventDetail })));
 const MemberGroupsPage = lazy(() => import("./pages/member/MemberGroups").then(m => ({ default: m.MemberGroups })));
@@ -530,6 +531,7 @@ const App = () => {
                 <Route path="/member/church-media/albums/:albumId" element={<Suspense fallback={<Fallback />}><MemberAlbumDetail /></Suspense>} />
                 <Route path="/member/profile" element={<Suspense fallback={<Fallback />}><MemberProfilePage /></Suspense>} />
                 <Route path="/member/settings" element={<Suspense fallback={<Fallback />}><MemberSettingsPage /></Suspense>} />
+                <Route path="/member/notifications" element={<Suspense fallback={<Fallback />}><MemberNotificationsPage /></Suspense>} />
                 <Route path="/member/messages" element={<Suspense fallback={<Fallback />}><MemberMessagesPage /></Suspense>} />
                 <Route path="/member/sermons" element={<Suspense fallback={<Fallback />}><MemberSermonsRevampedPage /></Suspense>} />
                 <Route path="/member/sermons/:sermonId" element={<Suspense fallback={<Fallback />}><MemberSermonDetailRevampedPage /></Suspense>} />

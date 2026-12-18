@@ -2,7 +2,6 @@ import { useState, useRef, useEffect } from "react";
 import { Bell } from "lucide-react";
 import { formatDistanceToNow } from "date-fns";
 import { cn } from "@/lib/utils";
-import { toast } from "sonner";
 
 export interface MemberNotification {
   id: string;
@@ -25,6 +24,8 @@ interface NotificationBellProps {
   onNotificationClick: (notif: MemberNotification) => void;
   /** "up": sidebar bell at the bottom of the screen. "down": phone top bar (18 Dec 2026). */
   placement?: "up" | "down";
+  /** Opens the full notifications page (past and read ones too). */
+  onSeeAll?: () => void;
 }
 
 export function NotificationBell({
@@ -32,6 +33,7 @@ export function NotificationBell({
   onMarkAllRead,
   onNotificationClick,
   placement = "up",
+  onSeeAll,
 }: NotificationBellProps) {
   const [open, setOpen] = useState(false);
   const panelRef = useRef<HTMLDivElement>(null);
@@ -51,11 +53,6 @@ export function NotificationBell({
   const handleNotificationClick = (notif: MemberNotification) => {
     onNotificationClick(notif);
     setOpen(false);
-    
-    // Show toast for broadcast notifications since they don't navigate anywhere
-    if (notif.type === "broadcast") {
-      toast.success("Message marked as read");
-    }
   };
 
   return (
@@ -93,51 +90,48 @@ export function NotificationBell({
                 <p className="text-sm text-slate-400 dark:text-slate-500">No notifications yet</p>
               </div>
             ) : (
-              // Only show unread notifications to avoid flooding
-              notifications.filter(n => !n.is_read).length === 0 ? (
-                <div className="py-10 text-center">
-                  <Bell className="h-8 w-8 text-slate-200 dark:text-slate-700 mx-auto mb-2" />
-                  <p className="text-sm text-slate-400 dark:text-slate-500">All caught up!</p>
-                  <p className="text-xs text-slate-400 dark:text-slate-500 mt-1">No new notifications</p>
-                </div>
-              ) : (
-                <>
-                  {notifications.filter(n => !n.is_read).map(n => (
-                    <button
-                      key={n.id}
-                      className={cn(
-                        "w-full text-left px-4 py-3 flex items-start gap-3 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors border-b border-slate-50 dark:border-slate-800 last:border-0",
-                        "bg-orange-50/60 dark:bg-orange-900/10"
-                      )}
-                      onClick={() => handleNotificationClick(n)}
-                    >
-                      <span
-                        className="mt-1.5 h-2 w-2 rounded-full shrink-0 bg-orange-500"
-                      />
-                      <div className="flex-1 min-w-0">
-                        <p className="text-sm font-medium text-slate-800 dark:text-slate-200 leading-snug truncate">
-                          {n.title}
-                        </p>
-                        <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 line-clamp-2">
-                          {n.body}
-                        </p>
-                        <p className="text-xs text-slate-400 mt-0.5">
-                          {n.created_at
-                            ? formatDistanceToNow(new Date(n.created_at), { addSuffix: true })
-                            : ""}
-                        </p>
-                      </div>
-                    </button>
-                  ))}
-                  {notifications.filter(n => !n.is_read).length >= 20 && (
-                    <div className="px-4 py-2 text-center text-xs text-slate-400 border-t border-slate-100">
-                      Showing latest unread notifications
+              // 18 Dec 2026: show recent notifications, read ones too (unread highlighted);
+              // before, read ones vanished and could not be found again.
+              <>
+                {notifications.slice(0, 10).map(n => (
+                  <button
+                    key={n.id}
+                    className={cn(
+                      "w-full text-left px-4 py-3 flex items-start gap-3 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors border-b border-slate-50 dark:border-slate-800",
+                      !n.is_read && "bg-orange-50/60 dark:bg-orange-900/10"
+                    )}
+                    onClick={() => handleNotificationClick(n)}
+                  >
+                    <span
+                      className={cn("mt-1.5 h-2 w-2 rounded-full shrink-0", n.is_read ? "bg-transparent" : "bg-orange-500")}
+                      aria-hidden="true"
+                    />
+                    <div className="flex-1 min-w-0">
+                      <p className={cn("text-sm leading-snug truncate", n.is_read ? "text-slate-600 dark:text-slate-400" : "font-medium text-slate-800 dark:text-slate-200")}>
+                        {n.title}
+                      </p>
+                      <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 line-clamp-2">
+                        {n.body}
+                      </p>
+                      <p className="text-xs text-slate-400 mt-0.5">
+                        {n.created_at
+                          ? formatDistanceToNow(new Date(n.created_at), { addSuffix: true })
+                          : ""}
+                      </p>
                     </div>
-                  )}
-                </>
-              )
+                  </button>
+                ))}
+              </>
             )}
           </div>
+          {onSeeAll && (
+            <button
+              className="w-full px-4 py-3 text-sm font-medium text-indigo-600 hover:bg-slate-50 dark:hover:bg-slate-800 border-t border-slate-100 dark:border-slate-800"
+              onClick={() => { setOpen(false); onSeeAll(); }}
+            >
+              See all notifications
+            </button>
+          )}
         </div>
       )}
     </div>
