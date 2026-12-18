@@ -30,6 +30,22 @@ import { showPaywallToast } from "@/components/PaywallToast";
 import { toUserFacingError } from "@/lib/userFacingError";
 import { refreshStorageUsage } from "@/lib/storageUsage";
 
+// 18 Dec 2026: a new conversation is only visible to its participants, who are
+// added by a trigger after the insert. Asking for the row back in the same
+// request (insert().select()) is therefore refused by row security (403), so
+// create it with our own id and return that id, or null when refused.
+async function createConversationRow(row: Record<string, unknown>): Promise<string | null> {
+  const id = crypto.randomUUID();
+  const { error } = await (supabase as unknown as { from: (t: string) => { insert: (v: unknown) => Promise<{ error: unknown }> } })
+    .from("conversations")
+    .insert({ id, ...row });
+  if (error) {
+    console.warn("Conversation could not be created", (error as { code?: string })?.code ?? "unknown");
+    return null;
+  }
+  return id;
+}
+
 // ── Types ─────────────────────────────────────────────────────────────────────
 interface Conversation {
   id: string; tenant_id: string; type: string; name: string | null;
@@ -978,8 +994,9 @@ function NewMessageModal({ open, onClose, tenantId, userId, userName, onConversa
       if (sendTo === "forum") {
         let { data: forum } = await (supabase as any).from("conversations").select("id").eq("tenant_id", tenantId).eq("is_forum", true).maybeSingle();
         if (!forum) {
-          const { data: newForum } = await supabase.from("conversations").insert({ tenant_id: tenantId, type: "group", name: "Church Forum", description: "Main church community forum where all members can connect", is_forum: true, created_by: userId, status: "open" } as any).select("id").single();
-          forum = newForum;
+          // 18 Dec 2026: own id, no row returned (see createConversationRow).
+          const newForumId = await createConversationRow({ tenant_id: tenantId, type: "group", name: "Church Forum", description: "Main church community forum where all members can connect", is_forum: true, created_by: userId, status: "open" });
+          forum = newForumId ? { id: newForumId } : null;
         }
         if (!forum) throw new Error("Could not create forum");
         const forumActorIds = Array.from(new Set([userId, ...allUsers.map((u: any) => u.id)]));
@@ -1004,8 +1021,7 @@ function NewMessageModal({ open, onClose, tenantId, userId, userName, onConversa
           const sharedId = (theirParticipations.data || []).find((r: any) => myIds.has(r.conversation_id))?.conversation_id;
           let convId = sharedId;
           if (!convId) {
-            const { data: newConv } = await supabase.from("conversations").insert({ tenant_id: tenantId, type: "direct", created_by: userId, status: "open" } as any).select("id").single();
-            convId = newConv?.id;
+            convId = await createConversationRow({ tenant_id: tenantId, type: "direct", created_by: userId, status: "open" });
             if (convId) await supabase.from("conversation_participants").upsert([{ conversation_id: convId, user_id: userId }, { conversation_id: convId, user_id: u.id }], { onConflict: "conversation_id,user_id", ignoreDuplicates: true });
           }
           if (convId) {
@@ -1025,8 +1041,7 @@ function NewMessageModal({ open, onClose, tenantId, userId, userName, onConversa
         const sharedId = (theirParticipations.data || []).find((r: any) => myIds.has(r.conversation_id))?.conversation_id;
         let convId = sharedId;
         if (!convId) {
-          const { data: newConv } = await supabase.from("conversations").insert({ tenant_id: tenantId, type: "direct", created_by: userId, status: "open" } as any).select("id").single();
-          convId = newConv?.id;
+          convId = await createConversationRow({ tenant_id: tenantId, type: "direct", created_by: userId, status: "open" });
           if (convId) await supabase.from("conversation_participants").upsert([{ conversation_id: convId, user_id: userId }, { conversation_id: convId, user_id: selectedMemberId }], { onConflict: "conversation_id,user_id", ignoreDuplicates: true });
         }
         if (!convId) throw new Error("Could not create conversation");
@@ -1388,8 +1403,9 @@ function CreateGroupModal({ open, onClose, tenantId, userId, onCreated }: { open
     if (selectedIds.size === 0) { toast.error("Add at least one member."); return; }
     setCreating(true);
     try {
-      const { data: conv } = await supabase.from("conversations").insert({ tenant_id: tenantId, type: "group", name: name.trim(), description: description.trim() || null, created_by: userId, status: "open" } as any).select("id").single();
-      if (!conv) throw new Error("Failed to create group");
+      const convNewId = await createConversationRow({ tenant_id: tenantId, type: "group", name: name.trim(), description: description.trim() || null, created_by: userId, status: "open" });
+      if (!convNewId) throw new Error("Failed to create group");
+      const conv = { id: convNewId };
       const participants = [userId, ...Array.from(selectedIds)].map(uid => ({ conversation_id: conv.id, user_id: uid }));
       await supabase.from("conversation_participants").upsert(participants, { onConflict: "conversation_id,user_id", ignoreDuplicates: true });
       qc.invalidateQueries({ queryKey: ["conversations-group", tenantId, userId] });

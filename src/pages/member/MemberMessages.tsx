@@ -458,9 +458,15 @@ export default function MemberMessages() {
     }
 
     if (!privateConvId) {
-      const { data: newConv, error: newConvError } = await (supabase as any)
+      // 18 Dec 2026: create with our own id and do not ask for the row back.
+      // Returning it in the same request needs read access, which the member
+      // only gets once the participants trigger has run, so the database
+      // refused every new conversation (403) and nothing happened on tap.
+      const newConvId = crypto.randomUUID();
+      const { error: newConvError } = await (supabase as any)
         .from("conversations")
         .insert({
+          id: newConvId,
           tenant_id: member.tenantId,
           type: "direct",
           is_staff_directory: false,
@@ -468,14 +474,11 @@ export default function MemberMessages() {
           name: staffLabel,
           created_by: member.memberId,
           status: "open",
-        })
-        .select("id")
-        .single();
+        });
 
-      if (newConv) {
-        privateConvId = newConv.id;
+      if (!newConvError) {
+        privateConvId = newConvId;
       } else {
-        // 18 Dec 2026: a refused insert used to do nothing at all.
         console.warn("Conversation could not be started", newConvError?.code ?? "unknown");
         toast.error(`Could not start a conversation with ${staffLabel}. Please try again, or contact your church office.`);
       }
