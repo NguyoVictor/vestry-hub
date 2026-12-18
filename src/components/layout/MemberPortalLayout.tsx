@@ -68,7 +68,7 @@ export function MemberPortalLayout() {
   // ── Realtime subscription: invalidate on new notification ──
   useEffect(() => {
     const channel = supabase.channel(`member-notifs-layout-${member.memberId}`);
-    channel.on("postgres_changes" as any, {
+    channel.on("postgres_changes", {
       event: "INSERT",
       schema: "public",
       table: "notifications",
@@ -172,6 +172,7 @@ export function MemberPortalLayout() {
             notifications={notifications}
             onMarkAllRead={markAllRead}
             onNotificationClick={handleNotificationClick}
+            placement="down"
           />
         </header>
 

@@ -22,11 +22,16 @@ Deno.serve(async (req: Request) => {
     if (String(token).length > 4096 || !DEVICE_TYPES.has(String(device_type))) return json({ error: "invalid_fields" }, 400);
     const supabase = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, { auth: { autoRefreshToken: false, persistSession: false } });
     let authorized = false;
+    // 18 Dec 2026: log why a device was refused (reason code only, no tokens or emails).
+    let refusal = "";
     if (member_session_token) {
       const { data: session } = await supabase.from("member_sessions").select("member_id, tenant_id, expires_at").eq("member_id", String(user_id)).eq("tenant_id", String(tenant_id)).eq("session_token", await hashSessionToken(String(member_session_token))).gt("expires_at", new Date().toISOString()).maybeSingle();
       if (session) {
         const { data: member } = await supabase.from("members").select("id, tenant_id, status, membership_status").eq("id", String(user_id)).eq("tenant_id", String(tenant_id)).maybeSingle();
         authorized = Boolean(member && member.status?.toLowerCase() !== "inactive" && member.membership_status !== "Pending Approval");
+        if (!authorized) refusal = member ? "member_not_active" : "member_not_found";
+      } else {
+        refusal = "member_session_not_found";
       }
     } else {
       const authHeader = req.headers.get("Authorization") || req.headers.get("authorization") || "";
@@ -36,10 +41,18 @@ Deno.serve(async (req: Request) => {
         if (data.user) {
           const { data: actor } = await supabase.from("users").select("id, tenant_id, status").eq("id", data.user.id).eq("tenant_id", String(tenant_id)).eq("status", "active").maybeSingle();
           authorized = Boolean(actor && String(actor.id) === String(user_id));
+          if (!authorized) refusal = actor ? "staff_user_mismatch" : "staff_not_active_in_church";
+        } else {
+          refusal = "no_member_session_and_jwt_not_a_user";
         }
+      } else {
+        refusal = "no_member_session_and_no_jwt";
       }
     }
-    if (!authorized) return json({ error: "unauthorized" }, 401);
+    if (!authorized) {
+      console.warn("register-device-token refused", refusal || "unknown");
+      return json({ error: "unauthorized" }, 401);
+    }
     const { error } = await supabase.from("device_tokens").upsert({ user_id: String(user_id), tenant_id: String(tenant_id), token: String(token), device_type: String(device_type), user_agent: req.headers.get("user-agent"), last_used_at: new Date().toISOString(), updated_at: new Date().toISOString() }, { onConflict: "user_id,token" });
     if (error) { console.error("register-device-token failed", error.message); return json({ error: "registration_failed" }, 500); }
     return json({ ok: true });

@@ -23,12 +23,15 @@ interface NotificationBellProps {
   notifications: MemberNotification[];
   onMarkAllRead: () => void;
   onNotificationClick: (notif: MemberNotification) => void;
+  /** "up": sidebar bell at the bottom of the screen. "down": phone top bar (18 Dec 2026). */
+  placement?: "up" | "down";
 }
 
 export function NotificationBell({
   notifications,
   onMarkAllRead,
   onNotificationClick,
+  placement = "up",
 }: NotificationBellProps) {
   const [open, setOpen] = useState(false);
   const panelRef = useRef<HTMLDivElement>(null);
@@ -71,7 +74,7 @@ export function NotificationBell({
       </button>
 
       {open && (
-        <div className="absolute left-0 bottom-full mb-2 w-80 bg-white dark:bg-slate-900 rounded-2xl shadow-xl border border-slate-200 dark:border-slate-700 z-50 overflow-hidden">
+        <div className={`absolute ${placement === "down" ? "right-0 top-full mt-2" : "left-0 bottom-full mb-2"} w-80 max-w-[calc(100vw-2rem)] bg-white dark:bg-slate-900 rounded-2xl shadow-xl border border-slate-200 dark:border-slate-700 z-50 overflow-hidden`}>
           <div className="flex items-center justify-between px-4 py-3 border-b border-slate-100 dark:border-slate-800">
             <p className="text-sm font-semibold text-slate-900 dark:text-white">Notifications</p>
             {unreadCount > 0 && (
