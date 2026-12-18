@@ -7,6 +7,8 @@ import { ReadOnlyBanner } from '@/components/shared/ReadOnlyBanner';
 import { PermissionButton } from '@/components/shared/PermissionButton';
 import { supabase } from "@/integrations/supabase/client";
 import { useChurch } from "@/contexts/ChurchContext";
+import { registerPushDevice } from "@/hooks/useFcmToken";
+import { pushProblemMessage } from "@/lib/firebase";
 import { TABLES, COLS } from "@/lib/schema";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -111,7 +113,7 @@ const DEFAULT_NOTIFS: NotifState = Object.fromEntries(ALL_NOTIF_KEYS.map(k => [k
 
 // ─── Main page ────────────────────────────────────────────────────────────────
 export default function NotificationsSettings() {
-  const { tenantId } = useChurch();
+  const { tenantId, userId } = useChurch();
   const qc = useQueryClient();
   const { isReadOnly } = usePermissions();
   const readOnly = isReadOnly('church_settings');
@@ -132,25 +134,19 @@ export default function NotificationsSettings() {
 
   const handlePushToggle = async (val: boolean) => {
     if (!val) { setPushEnabled(false); return; }
-    if (!("Notification" in window)) {
-      toast.warning("Your browser does not support push notifications");
-      return;
-    }
-    if (Notification.permission === "denied") {
-      toast.info("Notifications blocked. You can enable them in your browser settings.");
-      setPushBlocked(true);
-      return;
-    }
-    const result = await Notification.requestPermission();
-    if (result === "granted") {
+    // 18 Dec 2026: ask from this tap and save the device, so push can reach it.
+    const result = await registerPushDevice(userId, tenantId, true);
+    if (result.ok) {
       setPushEnabled(true);
       setPushBlocked(false);
-      toast.success("Push notifications enabled");
-    } else {
-      setPushEnabled(false);
-      setPushBlocked(result === "denied");
-      toast.info("Notifications blocked. You can enable them in your browser settings.");
+      toast.success("Push notifications enabled on this device");
+      return;
     }
+    setPushEnabled(false);
+    setPushBlocked(result.problem === "blocked");
+    toast.info(result.problem === "rejected"
+      ? "Could not save this device. Please sign in again and retry."
+      : pushProblemMessage(result.problem ?? "error"));
   };
 
   const setNotif = (key: NotifKey, val: boolean) =>

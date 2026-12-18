@@ -1,33 +1,50 @@
-import { LAUNCH_FEATURES } from "@/config/launchFlags";
 import { useEffect } from "react";
-import { supabase } from "@/integrations/supabase/client";
-import { requestFcmToken, onForegroundMessage } from "@/lib/firebase";
 import { toast } from "sonner";
+import { supabase } from "@/integrations/supabase/client";
+import { LAUNCH_FEATURES } from "@/config/launchFlags";
+import { getPushToken, onForegroundMessage, type PushProblem } from "@/lib/firebase";
+
+export type PushRegisterResult = { ok: boolean; problem?: PushProblem | "rejected" };
+
+/**
+ * Save this device's push token for a staff user (user id) or a member
+ * (member id; the Member Portal session proves it). ask=true prompts for
+ * permission and must run from a tap.
+ */
+export async function registerPushDevice(userId: string, tenantId: string, ask: boolean): Promise<PushRegisterResult> {
+  const result = await getPushToken(ask);
+  if (!result.token) return { ok: false, problem: result.problem ?? "error" };
+
+  let memberSessionToken: string | undefined;
+  try {
+    const raw = localStorage.getItem("member_session");
+    const memberSession = raw ? JSON.parse(raw) : null;
+    if (memberSession?.memberId === userId && memberSession?.tenantId === tenantId) {
+      memberSessionToken = memberSession.sessionToken;
+    }
+  } catch {
+    memberSessionToken = undefined;
+  }
+
+  const { error } = await supabase.functions.invoke("register-device-token", {
+    body: { user_id: userId, tenant_id: tenantId, token: result.token, device_type: "web", member_session_token: memberSessionToken },
+  });
+  if (error) {
+    console.warn("Push token registration was not accepted");
+    return { ok: false, problem: "rejected" };
+  }
+  return { ok: true };
+}
 
 export function useFcmToken(userId: string | null, tenantId: string | null) {
   useEffect(() => {
     if (!LAUNCH_FEATURES.push) return; // push notifications deferred for launch
     if (!userId || !tenantId) return;
 
-    // Register FCM token
-    requestFcmToken().then(async (token) => {
-      if (!token) return;
-      let memberSessionToken: string | undefined;
-      try {
-        const raw = localStorage.getItem("member_session");
-        const memberSession = raw ? JSON.parse(raw) : null;
-        if (memberSession?.memberId === userId && memberSession?.tenantId === tenantId) {
-          memberSessionToken = memberSession.sessionToken;
-        }
-      } catch {
-        memberSessionToken = undefined;
-      }
-
-      const { error } = await supabase.functions.invoke("register-device-token", {
-        body: { user_id: userId, tenant_id: tenantId, token, device_type: "web", member_session_token: memberSessionToken },
-      });
-      if (error) console.warn("Push token registration was not accepted");
-    }).catch(() => {});
+    // 18 Dec 2026: never prompt on page load (iPhone ignores it, Chrome hides it).
+    // Refresh the token only when permission was already given; people turn
+    // push on with a button (Member Portal Settings, staff Notifications settings).
+    registerPushDevice(userId, tenantId, false).catch(() => {});
 
     // Handle foreground messages (app is open)
     const unsubscribe = onForegroundMessage((payload) => {

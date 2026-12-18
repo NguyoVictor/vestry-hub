@@ -1,5 +1,5 @@
 import { initializeApp, getApps } from "firebase/app";
-import { getMessaging, getToken, onMessage, type Messaging } from "firebase/messaging";
+import { getMessaging, getToken, onMessage, type Messaging, type MessagePayload } from "firebase/messaging";
 
 const firebaseConfig = {
   apiKey: import.meta.env.VITE_FIREBASE_API_KEY ?? "AIzaSyCW1ki-BZKbV7rBbXzKXuBjuns_fyw6XXU",
@@ -27,33 +27,66 @@ export { app, messaging };
 
 const VAPID_KEY = import.meta.env.VITE_FIREBASE_VAPID_KEY ?? "BI6Ig92jzwqoyHfF0ovU-O7C2CofynlQSR5AsQ6jVnET4ZdfkPh8OlbwdLjyUu2_KRYG3dQdroZPs6PB8GwuUrU";
 
+export type PushProblem = "unsupported" | "needs-home-screen" | "blocked" | "not-allowed" | "error";
+export type PushTokenResult = { token: string | null; problem?: PushProblem };
+
+/** iPhone/iPad Safari only allows web push for a site added to the Home Screen. */
+function isIosBrowserTab(): boolean {
+  if (typeof navigator === "undefined") return false;
+  const ios = /iPad|iPhone|iPod/.test(navigator.userAgent) ||
+    (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+  const standalone = window.matchMedia?.("(display-mode: standalone)").matches ||
+    (navigator as Navigator & { standalone?: boolean }).standalone === true;
+  return ios && !standalone;
+}
+
 /**
- * Request notification permission and return the FCM token.
- * Returns null if permission is denied or messaging is unavailable.
+ * Get this device's FCM token.
+ * ask=false: only when permission was already granted (never prompts; safe on page load).
+ * ask=true: asks for permission; call it from a tap, which iPhone and Chrome require.
+ * 18 Dec 2026: returns why push is unavailable instead of failing silently.
  */
-export async function requestFcmToken(): Promise<string | null> {
-  if (!messaging) return null;
+export async function getPushToken(ask: boolean): Promise<PushTokenResult> {
+  if (typeof window === "undefined" || !("Notification" in window) || !messaging) {
+    return { token: null, problem: isIosBrowserTab() ? "needs-home-screen" : "unsupported" };
+  }
   try {
-    const permission = await Notification.requestPermission();
-    if (permission !== "granted") return null;
-
-    // Register the service worker first
+    let permission = Notification.permission;
+    if (permission === "denied") return { token: null, problem: "blocked" };
+    if (permission !== "granted") {
+      if (!ask) return { token: null, problem: "not-allowed" };
+      permission = await Notification.requestPermission();
+      if (permission === "denied") return { token: null, problem: "blocked" };
+      if (permission !== "granted") return { token: null, problem: "not-allowed" };
+    }
     const registration = await navigator.serviceWorker.register("/firebase-messaging-sw.js");
-
-    const token = await getToken(messaging, {
-      vapidKey: VAPID_KEY,
-      serviceWorkerRegistration: registration,
-    });
-    return token ?? null;
+    const token = await getToken(messaging, { vapidKey: VAPID_KEY, serviceWorkerRegistration: registration });
+    return token ? { token } : { token: null, problem: "error" };
   } catch {
-    return null;
+    return { token: null, problem: "error" };
+  }
+}
+
+/** What to tell the person when push could not be turned on. */
+export function pushProblemMessage(problem: PushProblem): string {
+  switch (problem) {
+    case "needs-home-screen":
+      return "On iPhone, tap Share, then Add to Home Screen, open Vestry from the Home Screen and try again.";
+    case "unsupported":
+      return "This browser cannot receive push notifications. Try Chrome, Edge or Firefox.";
+    case "blocked":
+      return "Notifications are blocked for this site. Allow them in your browser or phone settings, then try again.";
+    case "not-allowed":
+      return "Notifications were not allowed. Tap the button again and choose Allow.";
+    default:
+      return "Could not turn on notifications on this device. Please try again.";
   }
 }
 
 /**
  * Listen for foreground messages (app is open and focused).
  */
-export function onForegroundMessage(callback: (payload: any) => void) {
+export function onForegroundMessage(callback: (payload: MessagePayload) => void) {
   if (!messaging) return () => {};
   return onMessage(messaging, callback);
 }

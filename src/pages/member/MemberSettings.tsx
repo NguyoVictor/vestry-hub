@@ -12,6 +12,9 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/u
 import { toast } from "sonner";
 import { useNavigate } from "react-router-dom";
 import { toUserFacingError } from "@/lib/userFacingError";
+import { LAUNCH_FEATURES } from "@/config/launchFlags";
+import { registerPushDevice } from "@/hooks/useFcmToken";
+import { pushProblemMessage } from "@/lib/firebase";
 
 export default function MemberSettings() {
   const member = useMemberPortal();
@@ -19,6 +22,25 @@ export default function MemberSettings() {
   const [deleteDialog, setDeleteDialog] = useState(false);
   const [newEmail, setNewEmail] = useState('');
   const [savingEmail, setSavingEmail] = useState(false);
+  const [pushState, setPushState] = useState<"idle" | "working" | "on">(
+    typeof window !== "undefined" && "Notification" in window && Notification.permission === "granted" ? "on" : "idle",
+  );
+
+  // 18 Dec 2026: push is turned on from a tap; iPhone and Chrome ignore
+  // permission requests made when a page opens.
+  const turnOnPush = async () => {
+    setPushState("working");
+    const result = await registerPushDevice(member.memberId, member.tenantId, true);
+    if (result.ok) {
+      setPushState("on");
+      toast.success("Notifications are on for this device.");
+      return;
+    }
+    setPushState("idle");
+    toast.error(result.problem === "rejected"
+      ? "Could not save this device. Please sign in again and retry."
+      : pushProblemMessage(result.problem ?? "error"));
+  };
   const [notifPrefs, setNotifPrefs] = useState({
     inapp_announcements: true,
     inapp_event_reminders: true,
@@ -59,7 +81,7 @@ export default function MemberSettings() {
 
       toast.success('Confirmation sent to both your old and new email. Check both inboxes.');
       setNewEmail('');
-    } catch (error: any) {
+    } catch (error: unknown) {
       toast.error(toUserFacingError(error, 'Failed to update email'));
     } finally {
       setSavingEmail(false);
@@ -82,6 +104,23 @@ export default function MemberSettings() {
       <Helmet><title>Settings — Vestry</title></Helmet>
       <div className="max-w-lg mx-auto space-y-5">
         <h1 className="text-2xl font-bold">Settings</h1>
+
+        {/* Push notifications on this device */}
+        {LAUNCH_FEATURES.push && (
+          <Card className="rounded-2xl">
+            <CardHeader>
+              <CardTitle className="text-base">Notifications on this device</CardTitle>
+              <CardDescription>
+                Get church announcements on this phone or computer, even when Vestry is closed.
+              </CardDescription>
+            </CardHeader>
+            <CardContent>
+              <Button onClick={turnOnPush} disabled={pushState === "working"} variant={pushState === "on" ? "outline" : "default"}>
+                {pushState === "working" ? "Turning on…" : pushState === "on" ? "On: tap to refresh" : "Turn on notifications"}
+              </Button>
+            </CardContent>
+          </Card>
+        )}
 
         {/* Notifications */}
         <Card className="rounded-2xl">
