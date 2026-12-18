@@ -458,7 +458,7 @@ export default function MemberMessages() {
     }
 
     if (!privateConvId) {
-      const { data: newConv } = await (supabase as any)
+      const { data: newConv, error: newConvError } = await (supabase as any)
         .from("conversations")
         .insert({
           tenant_id: member.tenantId,
@@ -474,6 +474,10 @@ export default function MemberMessages() {
 
       if (newConv) {
         privateConvId = newConv.id;
+      } else {
+        // 18 Dec 2026: a refused insert used to do nothing at all.
+        console.warn("Conversation could not be started", newConvError?.code ?? "unknown");
+        toast.error(`Could not start a conversation with ${staffLabel}. Please try again, or contact your church office.`);
       }
     }
 
