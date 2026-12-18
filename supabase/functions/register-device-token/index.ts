@@ -27,9 +27,15 @@ Deno.serve(async (req: Request) => {
     if (member_session_token) {
       const { data: session } = await supabase.from("member_sessions").select("member_id, tenant_id, expires_at").eq("member_id", String(user_id)).eq("tenant_id", String(tenant_id)).eq("session_token", await hashSessionToken(String(member_session_token))).gt("expires_at", new Date().toISOString()).maybeSingle();
       if (session) {
-        const { data: member } = await supabase.from("members").select("id, tenant_id, status, membership_status").eq("id", String(user_id)).eq("tenant_id", String(tenant_id)).maybeSingle();
-        authorized = Boolean(member && member.status?.toLowerCase() !== "inactive" && member.membership_status !== "Pending Approval");
-        if (!authorized) refusal = member ? "member_not_active" : "member_not_found";
+        // Finding 1 (as member-login and member-session-context): members.status /
+        // membership_status must NOT block a valid member; the provisioned portal
+        // link does. 18 Dec 2026: an "inactive" member who could sign in was refused here.
+        const [{ data: member }, { data: link }] = await Promise.all([
+          supabase.from("members").select("id").eq("id", String(user_id)).eq("tenant_id", String(tenant_id)).maybeSingle(),
+          supabase.from("member_auth_memberships").select("member_id").eq("member_id", String(user_id)).eq("tenant_id", String(tenant_id)).maybeSingle(),
+        ]);
+        authorized = Boolean(member && link);
+        if (!authorized) refusal = !member ? "member_not_found" : "no_portal_link_in_church";
       } else {
         refusal = "member_session_not_found";
       }

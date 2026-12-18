@@ -18,3 +18,11 @@ test("staff registration requires their own active account in that church", () =
   assert.match(reg, /String\(actor\.id\) === String\(user_id\)/);
   assert.match(reg, /DEVICE_TYPES = new Set\(\["web", "android", "ios"\]\)/);
 });
+
+test("member device registration follows Finding 1: portal link, not member status", () => {
+  assert.match(reg, /from\("member_auth_memberships"\)/);
+  assert.match(reg, /authorized = Boolean\(member && link\)/);
+  const code = reg.replace(/\/\/.*$/gm, "");
+  assert.doesNotMatch(code, /membership_status/);
+  assert.doesNotMatch(code, /"inactive"/);
+});
