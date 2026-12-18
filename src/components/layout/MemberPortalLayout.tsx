@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect } from "react";
 import { Outlet, NavLink, Navigate, useLocation, useNavigate } from "react-router-dom";
 import { useMemberPortal } from "@/contexts/MemberPortalContext";
 import { AgeAwareProvider } from "@/contexts/AgeAwareContext";
@@ -7,22 +7,16 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useFcmToken } from "@/hooks/useFcmToken";
 import { cn } from "@/lib/utils";
 import {
-  Home, Heart, CalendarDays, MessageCircle, User, BookOpen,
-  Megaphone, Users, LogOut, HandHeart, Quote, Baby, Clock, Target, Menu, Settings, Bell,
+  Home, Heart, CalendarDays, MessageCircle, BookOpen,
+  Megaphone, Users, LogOut, HandHeart, Quote, Baby, Clock, Target, Settings,
 } from "lucide-react";
-import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { Button } from "@/components/ui/button";
 import { NotificationBell } from "@/components/ui/notifications-1";
 import { useNotificationBell } from "@/hooks/useNotificationBell";
 import type { MemberNotification } from "@/components/ui/notifications-1";
 import { isMemberPathEnabled } from "@/config/modules";
+import { MEMBER_TABS, activeMemberTab } from "@/config/memberNav";
 
-const BOTTOM_NAV = [
-  { path: "/member", label: "Home", icon: Home, exact: true },
-  { path: "/member/give", label: "Give", icon: Heart },
-  { path: "/member/events", label: "Events & Services", icon: CalendarDays },
-  { path: "/member/messages", label: "Messages", icon: MessageCircle },
-];
 
 const SIDEBAR_NAV = [
   { path: "/member", label: "Home", icon: Home, exact: true },
@@ -41,13 +35,6 @@ const SIDEBAR_NAV = [
   { path: "/member/children", label: "My Children", icon: Baby },
   { path: "/member/testimonies", label: "Testimonies", icon: Quote },
   { path: "/member/settings", label: "Settings", icon: Settings },
-];
-
-// 18 Dec 2026: phones only had the bottom bar, so Settings, Profile and most
-// member pages had no link. "More" lists every page the church has switched on.
-const MORE_EXTRA = [
-  { path: "/member/profile", label: "Profile", icon: User },
-  { path: "/member/notifications", label: "Notifications", icon: Bell },
 ];
 
 // ─── Layout ───────────────────────────────────────────────────────────────────
@@ -69,10 +56,10 @@ export function MemberPortalLayout() {
   // ── Notification bell via hook ──
   const { notifications, markAllRead, markOneRead } = useNotificationBell();
   const visibleSidebarNav = SIDEBAR_NAV.filter(item => isMemberPathEnabled(item.path, member.enabledModules));
-  const visibleBottomNav = BOTTOM_NAV.filter(item => isMemberPathEnabled(item.path, member.enabledModules));
-  const [moreOpen, setMoreOpen] = useState(false);
-  const bottomPaths = new Set(visibleBottomNav.map(item => item.path));
-  const moreNav = [...MORE_EXTRA, ...visibleSidebarNav.filter(item => !bottomPaths.has(item.path))];
+  // 18 Dec 2026: phones get five tabs (Home, Church, Give, Messages, Me);
+  // Church and Me are hub pages listing every page the church has switched on.
+  const visibleTabs = MEMBER_TABS.filter(tab => tab.covers || isMemberPathEnabled(tab.path, member.enabledModules));
+  const currentTab = activeMemberTab(location.pathname);
   const routeEnabled = isMemberPathEnabled(location.pathname, member.enabledModules);
 
   // ── Realtime subscription: invalidate on new notification ──
@@ -195,57 +182,25 @@ export function MemberPortalLayout() {
 
         {/* Mobile Bottom Navigation */}
         <nav className="lg:hidden fixed bottom-0 left-0 right-0 z-50 bg-white dark:bg-slate-900 border-t border-slate-200 dark:border-slate-800 flex">
-          {visibleBottomNav.map(item => (
-            <NavLink
-              key={item.path}
-              to={item.path}
-              end={item.exact}
-              className={({ isActive }) => cn(
-                "flex-1 flex flex-col items-center justify-center py-2 gap-0.5 min-h-[56px] transition-colors",
-                isActive ? "text-indigo-600 border-t-2 border-indigo-600" : "text-slate-500 dark:text-slate-400"
-              )}
-            >
-              <item.icon className="h-6 w-6" />
-              <span className="text-xs">{item.label}</span>
-            </NavLink>
-          ))}
-          <button
-            type="button"
-            onClick={() => setMoreOpen(true)}
-            className="flex-1 flex flex-col items-center justify-center py-2 gap-0.5 min-h-[56px] text-slate-500 dark:text-slate-400"
-            aria-label="More pages"
-          >
-            <Menu className="h-6 w-6" />
-            <span className="text-xs">More</span>
-          </button>
+          {visibleTabs.map(tab => {
+            const active = currentTab === tab.path;
+            return (
+              <NavLink
+                key={tab.path}
+                to={tab.path}
+                end={tab.exact}
+                aria-current={active ? "page" : undefined}
+                className={cn(
+                  "flex-1 flex flex-col items-center justify-center py-2 gap-0.5 min-h-[56px] transition-colors border-t-2",
+                  active ? "text-indigo-600 border-indigo-600 font-semibold" : "text-slate-500 dark:text-slate-400 border-transparent"
+                )}
+              >
+                <tab.icon className="h-6 w-6" aria-hidden="true" />
+                <span className="text-xs">{tab.label}</span>
+              </NavLink>
+            );
+          })}
         </nav>
-
-        <Sheet open={moreOpen} onOpenChange={setMoreOpen}>
-          <SheetContent side="bottom" className="lg:hidden max-h-[80vh] overflow-y-auto rounded-t-2xl">
-            <SheetHeader>
-              <SheetTitle>More</SheetTitle>
-            </SheetHeader>
-            <div className="grid grid-cols-3 gap-2 py-4">
-              {moreNav.map(item => (
-                <NavLink
-                  key={item.path}
-                  to={item.path}
-                  onClick={() => setMoreOpen(false)}
-                  className={({ isActive }) => cn(
-                    "flex flex-col items-center justify-center gap-1 rounded-xl p-3 text-center text-xs min-h-[72px]",
-                    isActive ? "bg-indigo-50 text-indigo-700" : "text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"
-                  )}
-                >
-                  <item.icon className="h-5 w-5" />
-                  {item.label}
-                </NavLink>
-              ))}
-            </div>
-            <Button variant="ghost" className="w-full justify-start gap-2 text-slate-500" onClick={() => { setMoreOpen(false); signOut(); }}>
-              <LogOut className="h-4 w-4" />Sign Out
-            </Button>
-          </SheetContent>
-        </Sheet>
       </div>
     </div>
     </AgeAwareProvider>
