@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { Outlet, NavLink, Navigate, useLocation, useNavigate } from "react-router-dom";
 import { useMemberPortal } from "@/contexts/MemberPortalContext";
 import { AgeAwareProvider } from "@/contexts/AgeAwareContext";
@@ -8,8 +8,9 @@ import { useFcmToken } from "@/hooks/useFcmToken";
 import { cn } from "@/lib/utils";
 import {
   Home, Heart, CalendarDays, MessageCircle, User, BookOpen,
-  Megaphone, Users, LogOut, HandHeart, Quote, Baby, Clock, Target,
+  Megaphone, Users, LogOut, HandHeart, Quote, Baby, Clock, Target, Menu, Settings,
 } from "lucide-react";
+import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { Button } from "@/components/ui/button";
 import { NotificationBell } from "@/components/ui/notifications-1";
 import { useNotificationBell } from "@/hooks/useNotificationBell";
@@ -21,7 +22,6 @@ const BOTTOM_NAV = [
   { path: "/member/give", label: "Give", icon: Heart },
   { path: "/member/events", label: "Events & Services", icon: CalendarDays },
   { path: "/member/messages", label: "Messages", icon: MessageCircle },
-  { path: "/member/profile", label: "Profile", icon: User },
 ];
 
 const SIDEBAR_NAV = [
@@ -40,8 +40,12 @@ const SIDEBAR_NAV = [
   { path: "/member/appointments", label: "My Appointments", icon: Clock },
   { path: "/member/children", label: "My Children", icon: Baby },
   { path: "/member/testimonies", label: "Testimonies", icon: Quote },
-  { path: "/member/settings", label: "Settings", icon: User },
+  { path: "/member/settings", label: "Settings", icon: Settings },
 ];
+
+// 18 Dec 2026: phones only had the bottom bar, so Settings, Profile and most
+// member pages had no link. "More" lists every page the church has switched on.
+const MORE_EXTRA = [{ path: "/member/profile", label: "Profile", icon: User }];
 
 // ─── Layout ───────────────────────────────────────────────────────────────────
 
@@ -63,6 +67,9 @@ export function MemberPortalLayout() {
   const { notifications, markAllRead, markOneRead } = useNotificationBell();
   const visibleSidebarNav = SIDEBAR_NAV.filter(item => isMemberPathEnabled(item.path, member.enabledModules));
   const visibleBottomNav = BOTTOM_NAV.filter(item => isMemberPathEnabled(item.path, member.enabledModules));
+  const [moreOpen, setMoreOpen] = useState(false);
+  const bottomPaths = new Set(visibleBottomNav.map(item => item.path));
+  const moreNav = [...MORE_EXTRA, ...visibleSidebarNav.filter(item => !bottomPaths.has(item.path))];
   const routeEnabled = isMemberPathEnabled(location.pathname, member.enabledModules);
 
   // ── Realtime subscription: invalidate on new notification ──
@@ -197,7 +204,43 @@ export function MemberPortalLayout() {
               <span className="text-xs">{item.label}</span>
             </NavLink>
           ))}
+          <button
+            type="button"
+            onClick={() => setMoreOpen(true)}
+            className="flex-1 flex flex-col items-center justify-center py-2 gap-0.5 min-h-[56px] text-slate-500 dark:text-slate-400"
+            aria-label="More pages"
+          >
+            <Menu className="h-6 w-6" />
+            <span className="text-xs">More</span>
+          </button>
         </nav>
+
+        <Sheet open={moreOpen} onOpenChange={setMoreOpen}>
+          <SheetContent side="bottom" className="lg:hidden max-h-[80vh] overflow-y-auto rounded-t-2xl">
+            <SheetHeader>
+              <SheetTitle>More</SheetTitle>
+            </SheetHeader>
+            <div className="grid grid-cols-3 gap-2 py-4">
+              {moreNav.map(item => (
+                <NavLink
+                  key={item.path}
+                  to={item.path}
+                  onClick={() => setMoreOpen(false)}
+                  className={({ isActive }) => cn(
+                    "flex flex-col items-center justify-center gap-1 rounded-xl p-3 text-center text-xs min-h-[72px]",
+                    isActive ? "bg-indigo-50 text-indigo-700" : "text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"
+                  )}
+                >
+                  <item.icon className="h-5 w-5" />
+                  {item.label}
+                </NavLink>
+              ))}
+            </div>
+            <Button variant="ghost" className="w-full justify-start gap-2 text-slate-500" onClick={() => { setMoreOpen(false); signOut(); }}>
+              <LogOut className="h-4 w-4" />Sign Out
+            </Button>
+          </SheetContent>
+        </Sheet>
       </div>
     </div>
     </AgeAwareProvider>
