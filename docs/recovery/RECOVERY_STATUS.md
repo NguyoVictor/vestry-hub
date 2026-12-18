@@ -841,6 +841,15 @@ User direction 12 Dec: no fixed release date; finish all deferred work; every re
 Temporary: Church A (`20d06ab3-…`) has an active Pro `tenant_subscriptions` row for the AI/email/SMS tests; remove after the email UI and live SMS tests.
 Pre-existing, unchanged: `src/test/p2/permissionContracts.test.ts` (grant wording) fails locally and is not in CI.
 
+## §27 Staging finish, sign-offs and test SMS fix (15-18 Dec 2026)
+
+- **User sign-off 18 Dec 2026:** Findings 12 (Song Library), 13 (Church Media albums), 15 (Sermons), 16 (Livestream), 27 (Tax), Phase 10 and Phase 11 ACCEPTED by the user.
+- Fixed since §26: church load after the SMS column drop (`147cc96`); Cloudflare staging address behind Access with staging build guards (`beaf97c`, `7f112b8`, `c8b0bb3`); readiness D7 Canva redirect addresses (`7c40314`).
+- Staging settings (user approved): FCM_SERVICE_ACCOUNT, SENTRY_* function secrets, CANVA_REDIRECT_ORIGINS = localhost:8080 + workers.dev (canva-oauth accepts both, refuses an unlisted address 400). GitHub STAGING_SUPABASE_* secrets. `send-push-notification` deployed.
+- Vercel Preview (recovery branch only, user approved 18 Dec): VITE_TURNSTILE_SITE_KEY (Cloudflare test key), VITE_FEATURE_APP_EMAIL/SMS/PUSH/SENTRY_FEED. Production env untouched. Preview `vestry-ri9hmrimy` = `7c40314`, staging database, CAPTCHA sign-in as Church A admin and pages loaded with no failed requests.
+- **Test SMS fix:** the SMS tab looked for the admin's phone in `members` by user id, while `sms-send` sends the test to `users.phone`, and no page let staff set that number. The SMS tab now reads and saves the signed-in person's own `users.phone` (Kenyan mobile rule shared with the server, `src/lib/kenyanMobile.ts`, test `src/test/p1/kenyanMobile.test.ts`).
+- **Waiting on the user (devices and accounts):** push on a real phone, a real Sozuri SMS, Sentry feed as super admin, Canva connect, member sign-in code, KES 10 gift and KES 100 top-up.
+
 ## Security observations queued for later phases
 - `public.tenants` stores provider credentials (`daraja_consumer_secret`, `at_api_key`, `whatsapp_access_token`, …) in ordinary columns → Phase 5 RLS/column-privilege review.
 

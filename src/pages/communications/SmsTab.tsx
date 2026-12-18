@@ -8,10 +8,12 @@ import { toast } from "sonner";
 import { usePermissions } from '@/hooks/usePermissions';
 import { PermissionButton } from '@/components/shared/PermissionButton';
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { AlertTriangle, MessageSquare, FlaskConical, Plus, History, Phone, CheckCircle2, CalendarClock, X } from "lucide-react";
 import { format } from "date-fns";
 import { cn } from "@/lib/utils";
+import { kenyanMobile } from "@/lib/kenyanMobile";
 
 interface SmsRecord {
   id: string;
@@ -52,27 +54,44 @@ const STATUS_PILL: Record<string, string> = {
 };
 
 export function SmsTab() {
-  const { tenantId, name: churchName, userId } = useChurch() as any;
+  const { tenantId, name: churchName, userId } = useChurch();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const { isReadOnly } = usePermissions();
   const readOnly = isReadOnly('communication_tools');
   const [sendingTest, setSendingTest] = useState(false);
   const [metricsItem, setMetricsItem] = useState<MetricsSms | null>(null);
+  const [phoneDraft, setPhoneDraft] = useState<string | null>(null);
+  const [savingPhone, setSavingPhone] = useState(false);
 
-  // Fetch admin's phone number
+  // 18 Dec 2026: the test SMS goes to the phone on your own user account
+  // (public.users.phone, which sms-send reads), not to a members row.
   const { data: adminProfile } = useQuery({
     queryKey: ['admin-phone', userId],
     queryFn: async () => {
       const { data } = await supabase
-        .from('members')
+        .from('users')
         .select('phone')
         .eq('id', userId)
         .maybeSingle();
-      return data;
+      return data as { phone: string | null } | null;
     },
     enabled: !!userId,
   });
+  const savedPhone = adminProfile?.phone ?? "";
+  const phoneInput = phoneDraft ?? savedPhone;
+
+  const handleSavePhone = async () => {
+    const phone = kenyanMobile(phoneInput);
+    if (!phone) { toast.error("Enter a Kenyan mobile number, for example 0712345678."); return; }
+    setSavingPhone(true);
+    const { error } = await supabase.from('users').update({ phone: `+${phone}` }).eq('id', userId);
+    setSavingPhone(false);
+    if (error) { toast.error("Could not save your number. Please try again."); return; }
+    setPhoneDraft(null);
+    await queryClient.invalidateQueries({ queryKey: ['admin-phone', userId] });
+    toast.success("Your number is saved. Test SMS will go to it.");
+  };
 
   // Check if SMS is configured
   const { data: smsSettings, isLoading: settingsLoading } = useQuery<SmsSettings | null>({
@@ -114,8 +133,8 @@ export function SmsTab() {
   });
 
   const handleSendTest = async () => {
-    const phone = adminProfile?.phone;
-    if (!phone) { toast.error("Please add a phone number to your profile to send a test SMS."); return; }
+    const phone = savedPhone;
+    if (!kenyanMobile(phone)) { toast.error("Save your Kenyan mobile number below first. The test SMS goes to it."); return; }
     setSendingTest(true);
     try {
       // 12 Dec 2026: the server sends the test to the phone on your own profile.
@@ -178,6 +197,30 @@ export function SmsTab() {
           <Plus className="h-4 w-4" /> Compose Message
         </PermissionButton>
       </div>
+
+      {/* Your own number for the test SMS */}
+      {isConfigured && !readOnly && (
+        <div className="flex flex-wrap items-center gap-2 justify-end text-sm">
+          <label htmlFor="sms-test-phone" className="text-muted-foreground">Test SMS goes to your number</label>
+          <Input
+            id="sms-test-phone"
+            type="tel"
+            inputMode="tel"
+            placeholder="0712345678"
+            value={phoneInput}
+            onChange={(e) => setPhoneDraft(e.target.value)}
+            className="h-8 w-44"
+          />
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={handleSavePhone}
+            disabled={savingPhone || phoneDraft === null || phoneDraft === savedPhone}
+          >
+            {savingPhone ? "Saving..." : "Save number"}
+          </Button>
+        </div>
+      )}
 
       {/* Stats */}
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
