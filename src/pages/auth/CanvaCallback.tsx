@@ -20,8 +20,12 @@ export default function CanvaCallback() {
       return;
     }
     supabase.functions.invoke("canva-callback", { body: { code, state } })
-      .then(({ data, error }) => {
-        navigate(!error && data?.ok ? "/graphics-studio?connected=true" : "/graphics-studio?error=connect_failed", { replace: true });
+      .then(async ({ data, error }) => {
+        if (!error && data?.ok) { navigate("/graphics-studio?connected=true", { replace: true }); return; }
+        // An expired or already-used sign-in gets its own message (19 Dec 2026).
+        let reason = "";
+        try { reason = (await (error as { context?: Response })?.context?.json())?.error ?? ""; } catch { /* no body */ }
+        navigate(`/graphics-studio?error=${reason === "invalid_state" ? "expired" : "connect_failed"}`, { replace: true });
       })
       .catch(() => navigate("/graphics-studio?error=connect_failed", { replace: true }));
   }, [params, navigate]);

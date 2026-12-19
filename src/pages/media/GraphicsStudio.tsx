@@ -133,6 +133,7 @@ export default function GraphicsStudio() {
         token_exchange_failed: 'Failed to exchange authorization code',
         database_error: 'Database error during connection',
         callback_failed: 'Authorization callback failed',
+        expired: 'The Canva sign-in took longer than 30 minutes or was already used. Please click Connect Canva Account again.',
         connect_failed: 'Canva sign-in could not be completed. Please try again.'
       };
       

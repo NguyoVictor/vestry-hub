@@ -1,6 +1,6 @@
 // Finish Canva sign-in (rebuilt 12 Dec 2026). verify_jwt = true. Called by the app's
 // /auth/canva/callback page: POST { code, state }. The state must have been issued to
-// this same signed-in person within 10 minutes and is used once (canva_take_oauth_state).
+// this same signed-in person within 30 minutes and is used once (canva_take_oauth_state).
 // Tokens go to canva_tokens, which browsers cannot read.
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "jsr:@supabase/supabase-js@2";
@@ -48,7 +48,7 @@ Deno.serve(async (req: Request) => {
     if (prof.ok) { const p = await prof.json().catch(() => ({})); profile.display_name = p?.profile?.display_name ?? profile.display_name; }
 
     const { error } = await db.from("canva_tokens").upsert({
-      tenant_id: tenantId, access_token: t.access_token, refresh_token: t.refresh_token,
+      tenant_id: tenantId, user_id: auth.user.id, access_token: t.access_token, refresh_token: t.refresh_token,
       expires_at: new Date(Date.now() + (Number(t.expires_in) || 3600) * 1000).toISOString(),
       canva_user_id: String(profile.id ?? "unknown"), canva_user_name: profile.display_name ?? null, canva_user_email: null,
       updated_at: new Date().toISOString(),
