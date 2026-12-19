@@ -24,10 +24,10 @@ _Last updated: 2026-12-07 (livestreaming rebuilt, older contract checks fixed, o
 ## B. Database & data (blocks Gate B)
 | # | Item | Status | Notes |
 |---|---|---|---|
-| B1 | **Production backup** (DB + Storage) taken and restore-tested | 🔒 Gate B | Staging backup waiver does NOT apply. |
-| B2 | Rehearse the migration chain on a copy of Production | ⬜ Gate B | Recovery migrations so far: `20261119101722`, `20261120043624`, `20261120052702`, `20261120083842`, `20261120100000`, `20261120120000`, `20261120140000`, `20261120150000`, `20261120160000`, `20261120170000`, `20261120180000`, `20261120190000`, `20261120200000`, `20261120210000`, `20261120220000`, `20261120230000`, `20261120240000` (+ later phases). Production trigger text may differ → guarded patches will refuse; must inspect first. |
+| B1 | **Production backup** (DB + Storage) taken and restore-tested | ✅ DB 19 Dec 2026 (read-only dump: roles/schema/data, restored locally with matching counts) | `/Users/kushman/thinkpad/Vestry/backups/churchapp-2026-12-19/` (outside Git). Storage files (28, ~1 MB) not included; untouched by the switch. |
+| B2 | Rehearse the Production change on a copy of Production | ✅ 19 Dec 2026 — **switch** rehearsed, not the 62 migrations | Production's contents disagree with its migration history (52 tables, 22 functions, 283 columns missing vs staging), so the 62 migrations fail. User decided: start Production clean with staging's exact structure. Plan + results: `docs/recovery/GATE_B_SWITCH_PLAN.md`. |
 | B3 | **Backfill member portal links** for pre-existing members (staging: 16 of 19 had none) | 🔧 tool ready: `member-portal-backfill` (dry-run default; church admin = own church; deployed + dry-run tested on staging: 1 linked / 2 candidates). Run in Gate B window after approval | Reviewed one-off or admin Retry per member; without it existing members can't sign in. |
-| B4 | Migration-history parity Production vs repo | ⬜ Gate B | |
+| B4 | Migration-history parity Production vs repo | ✅ checked 19 Dec 2026 | 298/360 recorded, none unknown; history is set to all 360 by switch step 4. |
 | B5 | Rollback snapshots for every trigger patch captured from Production before applying | ⬜ Gate B | Staging snapshots in `docs/recovery/rollback/`. |
 | B6 | Explain/clean the 20 Nov 04:55 UTC self-signup tenant on staging (not a canary) | ✅ closed | 14 Dec 2026: the user confirmed a team member created "One's Church" (d35fd549…); kept. |
 | B7 | Orphan `service_request_types` rows (7 on staging) for a deleted tenant; table has no FK to `tenants` | ⬜ cleanup | Decide FK + cleanup; check Production. |
