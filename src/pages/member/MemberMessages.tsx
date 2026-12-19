@@ -652,7 +652,6 @@ export default function MemberMessages() {
         conversation_id: selectedConvId,
         sender_id: member.userId,
         body,
-        status: "sent",
         ...(replyTo ? { reply_to_id: replyTo.id } : {}),
       }).select().single();
       if (error) throw error;
@@ -727,7 +726,6 @@ export default function MemberMessages() {
         tenant_id: member.churchId, conversation_id: selectedConvId, sender_id: member.userId,
         body: `📎 ${file.name}`,
         attachment_url: data.path, attachment_name: file.name, attachment_type: file.type,
-        status: "sent",
       }).select().single();
       if (msgErr) throw msgErr;
       setAllMessages(prev => prev.map(m => m.id === optimistic.id ? msgData : m));

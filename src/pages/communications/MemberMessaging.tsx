@@ -611,7 +611,6 @@ function ChatPanel({ conv, userId, tenantId, userName, onBack, onClose, onlineUs
         conversation_id: conv.id,
         sender_id: userId,
         body,
-        status: "sent",
         ...(replyTo ? { reply_to_id: replyTo.id } : {}),
       }).select().single();
       if (error) throw error;
@@ -700,7 +699,6 @@ function ChatPanel({ conv, userId, tenantId, userName, onBack, onClose, onlineUs
         tenant_id: tenantId, conversation_id: conv.id, sender_id: userId,
         body: `📎 ${file.name}`,
         attachment_url: data.path, attachment_name: file.name, attachment_type: file.type,
-        status: "sent",
       }).select().single();
       if (msgErr) throw msgErr;
       setAllMessages(prev => prev.map(m => m.id === optimistic.id ? msgData : m));
