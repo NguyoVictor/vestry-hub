@@ -16,6 +16,9 @@ export function initSentry() {
         Sentry.replayIntegration({ maskAllText: true, maskAllInputs: true, blockAllMedia: true }),
       ],
       sendDefaultPii: false,
+      // 19 Dec 2026: Outlook / Microsoft Defender link scanners open emailed links
+      // in a bot browser that raises this; it never comes from a real visitor.
+      ignoreErrors: [/Object Not Found Matching Id:\d+, MethodName:\w+, ParamCount:\d+/],
       tracesSampleRate: 0.2, // stays inside the free quota
       replaysSessionSampleRate: 0.1,
       replaysOnErrorSampleRate: 1.0,

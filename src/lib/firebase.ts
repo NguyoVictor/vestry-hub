@@ -1,5 +1,5 @@
 import { initializeApp, getApps } from "firebase/app";
-import { getMessaging, getToken, onMessage, type Messaging, type MessagePayload } from "firebase/messaging";
+import { getMessaging, getToken, isSupported, onMessage, type Messaging, type MessagePayload } from "firebase/messaging";
 
 const firebaseConfig = {
   apiKey: import.meta.env.VITE_FIREBASE_API_KEY ?? "AIzaSyCW1ki-BZKbV7rBbXzKXuBjuns_fyw6XXU",
@@ -14,16 +14,27 @@ const firebaseConfig = {
 const app = getApps().length === 0 ? initializeApp(firebaseConfig) : getApps()[0];
 
 let messaging: Messaging | null = null;
-try {
-  // Messaging is only available in secure contexts (HTTPS / localhost)
-  if (typeof window !== "undefined" && "serviceWorker" in navigator) {
-    messaging = getMessaging(app);
-  }
-} catch {
-  // Silently fail in environments where messaging isn't supported
-}
 
-export { app, messaging };
+// 19 Dec 2026: ask Firebase first. getMessaging() on a browser without push
+// support (in-app browsers, older Safari) throws "messaging/unsupported-browser"
+// from a background promise that no try/catch can reach, which Sentry recorded
+// as an unhandled rejection. Only create messaging where it is supported.
+const messagingReady: Promise<Messaging | null> =
+  typeof window === "undefined" || !("serviceWorker" in navigator)
+    ? Promise.resolve(null)
+    : isSupported()
+        .catch(() => false)
+        .then((ok) => {
+          if (!ok) return null;
+          try {
+            messaging = getMessaging(app);
+          } catch {
+            messaging = null;
+          }
+          return messaging;
+        });
+
+export { app, messaging, messagingReady };
 
 const VAPID_KEY = import.meta.env.VITE_FIREBASE_VAPID_KEY ?? "BI6Ig92jzwqoyHfF0ovU-O7C2CofynlQSR5AsQ6jVnET4ZdfkPh8OlbwdLjyUu2_KRYG3dQdroZPs6PB8GwuUrU";
 
@@ -47,7 +58,8 @@ function isIosBrowserTab(): boolean {
  * 18 Dec 2026: returns why push is unavailable instead of failing silently.
  */
 export async function getPushToken(ask: boolean): Promise<PushTokenResult> {
-  if (typeof window === "undefined" || !("Notification" in window) || !messaging) {
+  const m = await messagingReady;
+  if (typeof window === "undefined" || !("Notification" in window) || !m) {
     return { token: null, problem: isIosBrowserTab() ? "needs-home-screen" : "unsupported" };
   }
   try {
@@ -60,7 +72,7 @@ export async function getPushToken(ask: boolean): Promise<PushTokenResult> {
       if (permission !== "granted") return { token: null, problem: "not-allowed" };
     }
     const registration = await navigator.serviceWorker.register("/firebase-messaging-sw.js");
-    const token = await getToken(messaging, { vapidKey: VAPID_KEY, serviceWorkerRegistration: registration });
+    const token = await getToken(m, { vapidKey: VAPID_KEY, serviceWorkerRegistration: registration });
     return token ? { token } : { token: null, problem: "error" };
   } catch {
     return { token: null, problem: "error" };
@@ -87,6 +99,13 @@ export function pushProblemMessage(problem: PushProblem): string {
  * Listen for foreground messages (app is open and focused).
  */
 export function onForegroundMessage(callback: (payload: MessagePayload) => void) {
-  if (!messaging) return () => {};
-  return onMessage(messaging, callback);
+  let unsubscribe: (() => void) | null = null;
+  let stopped = false;
+  void messagingReady.then((m) => {
+    if (m && !stopped) unsubscribe = onMessage(m, callback);
+  });
+  return () => {
+    stopped = true;
+    unsubscribe?.();
+  };
 }
