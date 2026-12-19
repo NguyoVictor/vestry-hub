@@ -96,6 +96,38 @@ export function pushProblemMessage(problem: PushProblem): string {
 }
 
 /**
+ * 19 Dec 2026: show a push that arrives while Vestry is open as a real phone
+ * notification, like the service worker does when it is closed. The browser
+ * hands foreground pushes to the page instead of showing them. Returns false
+ * (caller falls back to an in-page message) when that is not possible.
+ */
+export async function showForegroundNotification(payload: MessagePayload): Promise<boolean> {
+  if (typeof window === "undefined" || !("Notification" in window) || !("serviceWorker" in navigator)) return false;
+  if (Notification.permission !== "granted") return false;
+  try {
+    const registrations = await navigator.serviceWorker.getRegistrations();
+    let registration = registrations.find((r) => r.active?.scriptURL.endsWith("/firebase-messaging-sw.js"));
+    if (!registration) {
+      await navigator.serviceWorker.register("/firebase-messaging-sw.js");
+      registration = await navigator.serviceWorker.ready;
+    }
+    const data = payload.data ?? {};
+    const link = payload.fcmOptions?.link ?? data.link ?? "/";
+    await registration.showNotification(payload.notification?.title ?? "New Notification", {
+      body: payload.notification?.body ?? "You have a new message",
+      icon: "/favicon.ico",
+      badge: "/favicon.ico",
+      tag: "vestry-notification",
+      requireInteraction: data.priority === "urgent",
+      data: { ...data, link },
+    });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
  * Listen for foreground messages (app is open and focused).
  */
 export function onForegroundMessage(callback: (payload: MessagePayload) => void) {

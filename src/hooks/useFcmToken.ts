@@ -2,7 +2,7 @@ import { useEffect } from "react";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { LAUNCH_FEATURES } from "@/config/launchFlags";
-import { getPushToken, onForegroundMessage, type PushProblem } from "@/lib/firebase";
+import { getPushToken, onForegroundMessage, showForegroundNotification, type PushProblem } from "@/lib/firebase";
 
 export type PushRegisterResult = { ok: boolean; problem?: PushProblem | "rejected" };
 
@@ -46,11 +46,15 @@ export function useFcmToken(userId: string | null, tenantId: string | null) {
     // push on with a button (Member Portal Settings, staff Notifications settings).
     registerPushDevice(userId, tenantId, false).catch(() => {});
 
-    // Handle foreground messages (app is open)
+    // Foreground messages (app is open): show a real phone notification;
+    // fall back to an in-page message if the device does not allow it.
     const unsubscribe = onForegroundMessage((payload) => {
-      toast(payload.notification?.title ?? "New Notification", {
-        description: payload.notification?.body,
-        duration: 6000,
+      void showForegroundNotification(payload).then((shown) => {
+        if (shown) return;
+        toast(payload.notification?.title ?? "New Notification", {
+          description: payload.notification?.body,
+          duration: 6000,
+        });
       });
     });
 
