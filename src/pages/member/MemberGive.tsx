@@ -163,12 +163,20 @@ export default function MemberGive() {
 
   // Polling fallback — queries the row every 2s to guarantee the UI reacts
   // even when the Realtime subscription hasn't established before the webhook fires.
+  // 19 Dec 2026: keep checking after the 90 s prompt timer runs out ("Still
+  // waiting"), every 5 s for up to 10 minutes: IntaSend's confirmation can take
+  // a minute or two to verify (scheduled recheck), and the member should then
+  // see the thank-you screen without refreshing.
   useEffect(() => {
-    if (!stkPushState.isActive || !stkPushState.givingRecordId || stkPushState.terminalState) return;
+    if (!stkPushState.isActive || !stkPushState.givingRecordId) return;
+    if (stkPushState.terminalState && stkPushState.terminalState !== 'expired') return;
 
     const recordId = stkPushState.givingRecordId;
+    const waitingLonger = stkPushState.terminalState === 'expired';
+    const stopAt = Date.now() + 10 * 60 * 1000;
 
     const interval = setInterval(async () => {
+      if (waitingLonger && Date.now() > stopAt) { clearInterval(interval); return; }
       const { data: row } = await supabase
         .from('giving_records')
         .select('payment_status, amount, mpesa_receipt')
@@ -192,7 +200,7 @@ export default function MemberGive() {
       } else if (row.payment_status === 'failed') {
         setStkPushState(prev => ({ ...prev, terminalState: 'failed' }));
       }
-    }, 2000);
+    }, waitingLonger ? 5000 : 2000);
 
     return () => clearInterval(interval);
   }, [stkPushState.isActive, stkPushState.givingRecordId, stkPushState.terminalState, category, queryClient, member.memberId]);
@@ -692,8 +700,15 @@ export default function MemberGive() {
                       className="w-full h-12 rounded-2xl bg-gradient-to-r from-purple-600 to-indigo-500 hover:from-purple-700 hover:to-indigo-600 shadow-lg shadow-purple-500/25 font-semibold text-white border-0"
                       onClick={() => setStkPushState({ isActive: false, countdown: 90, terminalState: null })}
                     >
-                      <RefreshCw className="w-4 h-4 mr-2" />
-                      Try Again
+                      {stkPushState.terminalState === 'expired' ? (
+                        // Don't invite a second payment while the first may still confirm.
+                        'Close'
+                      ) : (
+                        <>
+                          <RefreshCw className="w-4 h-4 mr-2" />
+                          Try Again
+                        </>
+                      )}
                     </Button>
                   </motion.div>
                 </motion.div>
