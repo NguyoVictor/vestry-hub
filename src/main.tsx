@@ -4,7 +4,9 @@ import App from "./App.tsx";
 import "./index.css";
 import { initSentry, initPostHog } from "./lib/monitoring";
 import { installFunctionGuard } from "./lib/functionGuard";
+import { installStaleChunkReload } from "./lib/chunkReload";
 
+installStaleChunkReload();
 installFunctionGuard();
 initSentry();
 initPostHog();
